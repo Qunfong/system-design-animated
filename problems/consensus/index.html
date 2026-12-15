@@ -52,6 +52,19 @@ follower, on vote request:
 <li><strong>Availability:</strong> a timeout does not say whether the write was applied, so clients retry with a request id.</li>
 <li><strong>Reads:</strong> a leader must confirm it is still the leader, or a read can be stale.</li>
 </ul>
+<div class="compare" tabindex="0" role="region" aria-label="Cluster size, majority and failures tolerated">
+<table>
+<thead><tr><th scope="col">Nodes</th><th scope="col">Majority</th><th scope="col">Failures tolerated</th><th scope="col">Note</th></tr></thead>
+<tbody>
+<tr><th scope="row">1</th><td>1</td><td>0</td><td>no fault tolerance</td></tr>
+<tr><th scope="row">3</th><td>2</td><td>1</td><td>the usual minimum</td></tr>
+<tr><th scope="row">4</th><td>3</td><td>1</td><td>no better than 3, and an even split of 2 and 2 has no majority</td></tr>
+<tr><th scope="row">5</th><td>3</td><td>2</td><td>survives a failure during maintenance</td></tr>
+<tr><th scope="row">7</th><td>4</td><td>3</td><td>every write waits for more nodes</td></tr>
+</tbody>
+</table>
+</div>
+<p>The majority is half the nodes, rounded down, plus one. Going from 3 to 4 nodes tolerates the same single failure, costs more, and slows writes.</p>
 </details>
 <details>
 <summary>When not to use it</summary>

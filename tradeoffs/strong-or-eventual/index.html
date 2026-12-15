@@ -20,7 +20,7 @@
 <table>
 <thead><tr><th scope="col"></th><th scope="col">Strong</th><th scope="col">Eventual</th></tr></thead>
 <tbody>
-<tr><th scope="row">A read returns</th><td>the latest confirmed write, from a leader that checked its lease or a quorum</td><td>possibly an older value</td></tr>
+<tr><th scope="row">A read returns</th><td>the latest confirmed write, read through a quorum or a leader that confirms with a quorum (a lease check alone is not safe with clock skew or long pauses)</td><td>possibly an older value</td></tr>
 <tr><th scope="row">Latency</th><td>waits for agreement</td><td>answers from the nearest copy</td></tr>
 <tr><th scope="row">Network split</th><td>refuses some requests</td><td>keeps answering, reconciles later</td></tr>
 <tr><th scope="row">Code</th><td>simpler to reason about</td><td>must handle old and conflicting values</td></tr>
@@ -46,6 +46,23 @@
 <li>A short delay is harmless, such as likes or search results.</li>
 <li>Staying available matters more than being current.</li>
 </ul>
+</details>
+<details>
+<summary>Between the two</summary>
+<p>The choice is not only two options. Each step up the ladder adds a guarantee and costs more coordination.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Consistency levels from weak to strong">
+<table>
+<thead><tr><th scope="col">Level</th><th scope="col">Guarantees</th><th scope="col">Cost</th></tr></thead>
+<tbody>
+<tr><th scope="row">Eventual</th><td>if writes stop, all copies end up equal</td><td>lowest latency, but old and conflicting values need a merge rule</td></tr>
+<tr><th scope="row">Read-your-writes</th><td>you always see your own writes; others may still see old data</td><td>sticky routing, reading from the leader, or a version token per session</td></tr>
+<tr><th scope="row">Monotonic reads</th><td>you never see data older than what you saw before</td><td>pin a client to one replica, or track the last version seen</td></tr>
+<tr><th scope="row">Causal</th><td>an effect is never seen before its cause, such as a reply before its post; includes both session guarantees above</td><td>dependency metadata such as version vectors; unrelated writes can still arrive in any order</td></tr>
+<tr><th scope="row">Linearizable</th><td>every read sees the latest completed write, as if there were one copy</td><td>a quorum or leader round trip on each read, and refusals during a network split</td></tr>
+</tbody>
+</table>
+</div>
+<p>Most user-facing screens need read-your-writes. Money and uniqueness rules need linearizable. Read-your-writes and monotonic reads do not imply each other, so a system may offer only one of them.</p>
 </details>
 <details>
 <summary>Common mistake</summary>

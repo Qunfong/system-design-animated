@@ -39,6 +39,19 @@
         return 429, retry after a while
     bucket.tokens -= 1
     return allowed</code></pre>
+<p>This is a token bucket, the only algorithm animated here. Other common choices:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Rate limiting algorithms compared">
+<table>
+<thead><tr><th scope="col">Algorithm</th><th scope="col">How it counts</th><th scope="col">Burst behaviour</th><th scope="col">Memory per client</th><th scope="col">Weakness</th></tr></thead>
+<tbody>
+<tr><th scope="row">Fixed window</th><td>one counter per time window, reset at the boundary</td><td>up to twice the limit across a window edge</td><td>one counter</td><td>the edge burst</td></tr>
+<tr><th scope="row">Sliding window log</th><td>stores the time of every request in the last window</td><td>exact, never above the limit in any window</td><td>one entry per request, so up to the limit</td><td>memory and cleanup cost</td></tr>
+<tr><th scope="row">Sliding window counter</th><td>current counter plus a weighted share of the previous one</td><td>smooth, but approximate</td><td>two counters</td><td>assumes the previous window was evenly spread</td></tr>
+<tr><th scope="row">Token bucket</th><td>tokens refill at a steady rate up to a capacity, each request takes one</td><td>bursts up to the capacity, then the refill rate</td><td>token count and last refill time</td><td>two numbers to tune</td></tr>
+<tr><th scope="row">Leaky bucket</th><td>requests join a queue that is drained at a fixed rate</td><td>no bursts out, the queue absorbs them</td><td>the queue</td><td>added delay, and a full queue drops requests</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>What it costs</summary>

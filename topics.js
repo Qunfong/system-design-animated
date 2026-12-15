@@ -13,7 +13,7 @@ const SITE = {
     {"id": "operations", "title": "Operations", "intro": "Knowing and changing what runs."}
   ],
   "topics": [
-    {"slug": "dns", "title": "DNS", "symptom": "You moved, and some users still visit the old server", "trap": "cached answers outlive your change.", "area": "network", "done": true, "kind": "block", "level": 1, "needs": []},
+    {"slug": "dns", "title": "DNS caching and TTL", "symptom": "You moved, and some users still visit the old server", "trap": "cached answers outlive your change.", "area": "network", "done": true, "kind": "block", "level": 1, "needs": []},
     {"slug": "reverse-proxy", "title": "Reverse proxy", "symptom": "Slow clients keep your app workers busy", "trap": "the app no longer sees the client address.", "area": "network", "done": true, "kind": "block", "level": 1, "needs": []},
     {"slug": "grpc", "title": "gRPC", "symptom": "Chatty services waste time on text and waiting", "trap": "one long connection sticks to one instance.", "area": "api", "done": true, "kind": "block", "level": 2, "needs": []},
     {"slug": "webhooks", "title": "Webhooks", "symptom": "You keep asking whether the payment is done", "trap": "anyone can post to your URL.", "area": "api", "done": true, "kind": "block", "level": 2, "needs": []},
@@ -57,7 +57,7 @@ const SITE = {
     {"slug": "api-gateway", "title": "API gateway", "symptom": "Every client talks to every service", "trap": "one more hop, and a tempting home for business logic.", "area": "entry", "done": true, "kind": "block", "level": 1, "needs": []},
     {"slug": "saga", "title": "Saga", "symptom": "One business action spans several services", "trap": "no isolation, and compensations can fail too.", "area": "services", "done": true, "kind": "problem", "level": 3, "needs": []},
     {"slug": "observability", "title": "Observability and SLOs", "symptom": "Nobody can say if it is healthy", "trap": "a dashboard without a target is decoration.", "area": "operations", "done": true, "kind": "problem", "level": 2, "needs": []},
-    {"slug": "safe-releases", "title": "Canary releases", "symptom": "Try a new version on a few users first", "trap": "a database migration can make rollback impossible.", "area": "operations", "done": true, "kind": "problem", "level": 2, "needs": []},
+    {"slug": "safe-releases", "title": "Safe releases: canary", "symptom": "Try a new version on a few users first", "trap": "a database migration can make rollback impossible.", "area": "operations", "done": true, "kind": "problem", "level": 2, "needs": []},
     {"slug": "cap-theorem", "title": "CAP theorem", "symptom": "The link between two datacenters breaks mid-traffic", "trap": "during a partition you refuse (consistency) or answer possibly stale (availability); it is not pick two.", "area": "distributed", "kind": "basics", "level": 1, "needs": ["replication"], "done": true},
     {"slug": "latency-numbers", "title": "Latency numbers", "symptom": "Review claim: \"it is just one more call\"", "trap": "the same call costs about 0.5 ms in a datacenter and about 150 ms across continents, and sequential calls add up.", "area": "fundamentals", "kind": "basics", "level": 1, "needs": [], "done": true},
     {"slug": "availability-nines", "title": "Availability and nines", "symptom": "Customer wants 99.99% instead of 99.9%", "trap": "each nine cuts downtime by 10, and parts in a row multiply, so three 99.9% parts give about 99.7%.", "area": "fundamentals", "kind": "basics", "level": 1, "needs": [], "done": true},

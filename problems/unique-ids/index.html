@@ -27,6 +27,17 @@
 <details>
 <summary>Why it happens</summary>
 <p>An auto-increment column is a single counter in a single database. After you shard, add a second primary or merge data, each counter is independent. A random UUID v4 avoids that, with 122 random bits, but it lands on a random page of every B-tree index and takes 16 bytes instead of 8.</p>
+<p>Five common schemes, compared:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Id schemes compared"><table>
+<thead><tr><th scope="col">Scheme</th><th scope="col">Size</th><th scope="col">Coordination</th><th scope="col">Sortable by time</th><th scope="col">Index friendly</th><th scope="col">Leaks</th></tr></thead>
+<tbody>
+<tr><th scope="row">Auto-increment</th><td>8 bytes (4 for int)</td><td>one database owns the counter</td><td>yes, strictly</td><td>yes, inserts go to the end</td><td>volume, and ids are easy to guess</td></tr>
+<tr><th scope="row">UUID v4</th><td>16 bytes</td><td>none</td><td>no</td><td>no, inserts hit random pages</td><td>nothing</td></tr>
+<tr><th scope="row">UUID v7 (RFC 9562)</th><td>16 bytes</td><td>none</td><td>yes, by millisecond</td><td>yes, mostly appends</td><td>creation time</td></tr>
+<tr><th scope="row">Snowflake-style</th><td>8 bytes</td><td>a unique machine id per generator</td><td>roughly, depends on clocks</td><td>yes, mostly appends</td><td>creation time, and volume per machine</td></tr>
+<tr><th scope="row">Id ranges per app server</th><td>8 bytes</td><td>a central counter, once per block</td><td>only within one server's block</td><td>yes, within a block</td><td>volume; gaps appear when a server crashes</td></tr>
+</tbody>
+</table></div>
 </details>
 <details>
 <summary>How the fix works</summary>

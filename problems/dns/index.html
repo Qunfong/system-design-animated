@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DNS · System design, animated</title>
+<title>DNS caching and TTL · System design, animated</title>
 <meta name="theme-color" content="#f7f8fc">
 <link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
 <link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
@@ -13,8 +13,8 @@
 <a class="skip" href="#content">Skip to content</a>
 <main>
 <nav class="crumbs"><a href="../../index.html">All components</a></nav>
-<h1 id="content">DNS</h1>
-<p class="lead">You move your server, and part of your users keeps going to the old one.</p>
+<h1 id="content">DNS caching and TTL</h1>
+<p class="lead">DNS answers are cached on the way to the user. You move your server, and part of your users keeps going to the old one.</p>
 <figure data-diagram></figure>
 <details class="more">
 <summary>Explanation</summary>
@@ -27,6 +27,19 @@
 <details>
 <summary>Why it happens</summary>
 <p>Caching is what makes DNS fast and robust. The TTL says how long a resolver may reuse an answer, so an old answer can live that long after your change.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Resolution chain and caching">
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">What it does</th><th scope="col">Caches the answer?</th><th scope="col">Who sets the TTL</th></tr></thead>
+<tbody>
+<tr><th scope="row">Client</th><td>Browser, OS and runtime ask the resolver</td><td>Yes, often with its own limits (the JVM has its own setting)</td><td>Copies the TTL or applies its own cap</td></tr>
+<tr><th scope="row">Recursive resolver</th><td>Run by an ISP or a public service, walks the chain for the client</td><td>Yes, for many users at once</td><td>Counts down the TTL from the record, may cap or raise it</td></tr>
+<tr><th scope="row">Root server</th><td>Points to the servers of the top-level domain</td><td>No, but the resolver caches this pointer</td><td>The root zone operators</td></tr>
+<tr><th scope="row">TLD server</th><td>Points to the name servers of your domain, such as for .com</td><td>No, but the resolver caches this pointer</td><td>The registry of the TLD</td></tr>
+<tr><th scope="row">Authoritative server</th><td>Holds your records and gives the final answer</td><td>No, it is the source</td><td>You, per record</td></tr>
+</tbody>
+</table>
+</div>
+<p>You control only the last row. That is why a record with a long TTL can still sit in many caches after you change it.</p>
 </details>
 <details>
 <summary>How the fix works</summary>

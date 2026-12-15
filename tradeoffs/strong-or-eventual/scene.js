@@ -46,11 +46,11 @@ Diagram.run({
     {
       seconds: 5,
       title: "Strong: ask the leader",
-      note: "Read goes to the leader, which confirms it still leads. 80 ms, not 2.",
+      note: "Read goes to the leader, which confirms with a quorum. 80 ms, not 2.",
       monitor: t => lerp(2, 80, ease((t - 0.8) / 2)),
       traffic: d => {
         d.flow(far, [0.3], 3.6, {color: violet, back: green, label: "stock?", backLabel: "0"});
-        if (d.t > 1.4) d.text("leader checks its lease", 640, 160, idle);
+        if (d.t > 1.4) d.text("leader confirms with quorum", 640, 160, idle);
         if (d.t > 3.9) d.text("reader sees 0", 640, 184, green);
       }
     },

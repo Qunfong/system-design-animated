@@ -41,6 +41,23 @@
         sleep(random(0, 100 ms * 2^(attempt - 1)))</code></pre>
 </details>
 <details>
+<summary>From simple to robust</summary>
+<p>Each step fixes the weak point of the one before. The pseudocode above uses steps 3 to 5.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Retry strategies from simple to robust">
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">What it fixes</th><th scope="col">What remains</th></tr></thead>
+<tbody>
+<tr><th scope="row">1. Retry immediately</th><td>Hides a short blip, such as one lost packet.</td><td>Load doubles at the worst moment, and a struggling service gets no time to recover.</td></tr>
+<tr><th scope="row">2. Fixed delay</th><td>Gives the service some air between attempts.</td><td>Everyone who failed together comes back together, again and again.</td></tr>
+<tr><th scope="row">3. Exponential backoff</th><td>Load on the sick service falls with each attempt.</td><td>Clients stay in step, so retries still arrive in waves at 1 s, 2 s, 4 s.</td></tr>
+<tr><th scope="row">4. Backoff plus jitter</th><td>Random waits turn the waves into an even stream.</td><td>Total load still grows with the number of clients, and the retried request is slower.</td></tr>
+<tr><th scope="row">5. Retry budget</th><td>Caps retries at a small share of traffic, so a big outage cannot be multiplied.</td><td>Needs a counter per client or process, and the requests over budget fail at once.</td></tr>
+<tr><th scope="row">6. Circuit breaker</th><td>Stops calling a dependency that is clearly down, for a while.</td><td>States to tune and monitor; a wrong threshold blocks healthy calls or lets bad ones through.</td></tr>
+</tbody>
+</table>
+</div>
+</details>
+<details>
 <summary>What it costs</summary>
 <ul>
 <li><strong>Latency:</strong> the waits add up, so keep the total below what your caller waits.</li>
@@ -51,6 +68,19 @@
 <details>
 <summary>When not to use it</summary>
 <p>Do not retry errors that will fail again, such as a bad request or missing permission. Do not retry writes that are not idempotent.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Which errors to retry">
+<table>
+<thead><tr><th scope="col">Failure</th><th scope="col">Retry?</th><th scope="col">Condition</th></tr></thead>
+<tbody>
+<tr><th scope="row">Timeout</th><td>Yes</td><td>Only if the call is idempotent, because the first attempt may have succeeded.</td></tr>
+<tr><th scope="row">Connection reset</th><td>Yes</td><td>Same condition: you do not know if the server processed the request.</td></tr>
+<tr><th scope="row">5xx such as 502, 503, 504</th><td>Yes</td><td>With backoff. A plain 500 may be a bug that repeats, so allow few attempts.</td></tr>
+<tr><th scope="row">429 Too Many Requests</th><td>Yes</td><td>After the wait that Retry-After gives, if it is present.</td></tr>
+<tr><th scope="row">Other 4xx, such as 400, 403, 404</th><td>No</td><td>The same request fails again. For 401, refresh the credentials first.</td></tr>
+<tr><th scope="row">Non-idempotent POST</th><td>Only with a key</td><td>Send an idempotency key so the server can drop the duplicate.</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>Other fixes</summary>

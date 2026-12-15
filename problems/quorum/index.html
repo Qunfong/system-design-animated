@@ -43,6 +43,19 @@ read(key):
     send newest to replicas that answered with an older one
     return newest.value</code></pre>
 <p>Sending the newest value back to stale replicas is called read repair. It heals copies that missed a write while they were down.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Quorum choices compared">
+<table>
+<thead><tr><th scope="col">N, W, R</th><th scope="col">R + W &gt; N?</th><th scope="col">One node down</th><th scope="col">Bias</th></tr></thead>
+<tbody>
+<tr><th scope="row">3, 2, 2</th><td>yes, 4 &gt; 3</td><td>reads and writes still work</td><td>balanced, a common default</td></tr>
+<tr><th scope="row">3, 3, 1</th><td>yes, 4 &gt; 3</td><td>reads work, writes fail</td><td>fast reads, fragile writes</td></tr>
+<tr><th scope="row">3, 1, 3</th><td>yes, 4 &gt; 3</td><td>writes work, reads fail</td><td>fast writes, fragile reads</td></tr>
+<tr><th scope="row">5, 3, 3</th><td>yes, 6 &gt; 5</td><td>reads and writes work, even with two down</td><td>balanced, more nodes to wait for</td></tr>
+<tr><th scope="row">3, 1, 1</th><td>no, 2 &lt; 3</td><td>reads and writes work, even with two down</td><td>fastest and most available, reads can be stale</td></tr>
+<tr><th scope="row">5, 3, 2</th><td>no, 5 = 5</td><td>reads and writes work</td><td>a read can miss the last write</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>What it costs</summary>

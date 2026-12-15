@@ -28,6 +28,17 @@
 <summary>Why it happens</summary>
 <p>Copies give you more read capacity and a spare when the primary dies. Asynchronous copies are always a little behind, and under load more than a little.</p>
 <p>The primary confirms your write before the replica has it. CAP is about a related choice: when the network splits, a system must either refuse some requests or answer with data that may be wrong.</p>
+<p>Lag shows up in more than one way. This page fixes the first one; the others have their own usual fix.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Replication lag anomalies">
+<table>
+<thead><tr><th scope="col">Anomaly</th><th scope="col">What the user sees</th><th scope="col">Usual fix</th></tr></thead>
+<tbody>
+<tr><th scope="row">Read your own writes</th><td>You save, reload, and see the old data.</td><td>Read from the primary shortly after a write, or wait until the replica has reached your write.</td></tr>
+<tr><th scope="row">Monotonic reads</th><td>One read shows new data, the next shows older data, because it hit a replica that is further behind.</td><td>Send each user to the same replica, for example by a hash of the user id.</td></tr>
+<tr><th scope="row">Stale read after failover</th><td>After the primary dies, the promoted replica lacks the last writes, so recent data is gone or old.</td><td>Promote the most up-to-date replica, and use semi-synchronous replication when losing writes is not acceptable.</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>How the fix works</summary>
@@ -53,9 +64,20 @@
 <details>
 <summary>Other fixes</summary>
 <ul>
-<li><strong>Synchronous replication:</strong> wait for the copy before confirming; safer and slower, and writes stall if the copy is unreachable.</li>
 <li><strong>Track the position:</strong> read from a replica only once it has reached your write.</li>
+<li><strong>Synchronous replication:</strong> wait for the copy before confirming. The table shows the steps from asynchronous to fully synchronous.</li>
 </ul>
+<div class="compare" tabindex="0" role="region" aria-label="Replication modes from simple to strict">
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">What it adds</th><th scope="col">Lag</th><th scope="col">Loss on failover</th><th scope="col">Write latency</th><th scope="col">Availability</th></tr></thead>
+<tbody>
+<tr><th scope="row">Single node with backup</th><td>Simplicity and a restore point.</td><td>No replica, so no read scaling.</td><td>Everything since the last backup.</td><td>Lowest.</td><td>Down until the restore finishes.</td></tr>
+<tr><th scope="row">Asynchronous replica</th><td>Read capacity and a quick failover target.</td><td>Always some, more under load.</td><td>Writes the replica did not receive yet.</td><td>Same as one node.</td><td>Writes continue if the replica is down.</td></tr>
+<tr><th scope="row">Semi-synchronous</th><td>At least one replica has each write before it is confirmed.</td><td>Small on that replica, others can still lag.</td><td>None if that replica is promoted.</td><td>Includes one replica round trip.</td><td>Writes wait for a slow replica; some systems fall back to asynchronous after a timeout.</td></tr>
+<tr><th scope="row">Fully synchronous</th><td>Every replica has each write before it is confirmed.</td><td>Smallest, but a replica may still apply it a moment later.</td><td>None.</td><td>As slow as the slowest replica.</td><td>One unreachable replica blocks writes.</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>Check yourself</summary>

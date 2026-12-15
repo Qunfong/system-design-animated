@@ -31,10 +31,22 @@
 </details>
 <details>
 <summary>How the fix works</summary>
+<p>The balancer can pick a server in several ways. Each way knows a little more than the one before, and each costs a little more.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Load balancing algorithms compared"><table>
+<thead><tr><th scope="col">Algorithm</th><th scope="col">Picks by</th><th scope="col">Needs state?</th><th scope="col">Use when</th><th scope="col">Weakness</th></tr></thead>
+<tbody>
+<tr><th scope="row">Round robin</th><td>next server in turn</td><td>only a counter</td><td>equal servers, short requests of equal cost</td><td>ignores load, slow servers and long connections</td></tr>
+<tr><th scope="row">Weighted round robin</th><td>turn, in proportion to a weight</td><td>a counter and fixed weights</td><td>servers of different size</td><td>weights are set by hand and do not follow real load</td></tr>
+<tr><th scope="row">Least connections</th><td>fewest open connections or requests in flight</td><td>yes, a count per server</td><td>requests of very different cost</td><td>with several balancers each one sees only its own share, and all may choose the same server</td></tr>
+<tr><th scope="row">Power of two choices</th><td>fewer in flight of two random servers</td><td>local counts only, nothing shared</td><td>many balancers, large pools</td><td>still based on local, slightly old information</td></tr>
+<tr><th scope="row">Hash of a key (IP hash, consistent hash)</th><td>hash of client IP, session id or cache key</td><td>no, but needs the server list</td><td>sticky sessions, caches that keep data per key</td><td>a hot key overloads one server; plain hash mod N moves most keys when N changes, consistent hashing moves few</td></tr>
+</tbody>
+</table></div>
+<p>This page uses power of two choices:</p>
 <pre><code>pick_server(request):
     healthy = servers that passed the last checks
     if healthy is empty:
-        healthy = all servers      # better to try than refuse everything
+        healthy = all servers
     a, b = two random healthy servers
     return the one with fewer requests in flight</code></pre>
 </details>

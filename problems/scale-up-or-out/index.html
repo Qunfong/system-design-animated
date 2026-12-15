@@ -30,6 +30,24 @@
 <p><strong>Scale out</strong> means more machines behind a load balancer. There is no hard ceiling and one failure costs a fraction of the capacity, but state that lives in the memory of one instance is invisible to the others.</p>
 </details>
 <details>
+<summary>The usual growth path</summary>
+<p>Systems tend to grow in these steps. Take the next one only when the current one hurts.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Growth path from one server to shards">
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">What it adds</th><th scope="col">What it costs</th></tr></thead>
+<tbody>
+<tr><th scope="row">1. One server</th><td>Simplicity: no network between the parts.</td><td>One failure is an outage.</td></tr>
+<tr><th scope="row">2. Bigger server (scale up)</th><td>More capacity with no code change.</td><td>A largest machine exists, a resize often needs a restart, and the price grows faster than the capacity.</td></tr>
+<tr><th scope="row">3. Several stateless instances behind a load balancer</th><td>No hard ceiling, and one failure costs only a share of the capacity.</td><td>State must leave the instance, and the load balancer becomes a component to keep available.</td></tr>
+<tr><th scope="row">4. State in a shared store</th><td>Any instance can serve any request.</td><td>A new dependency and one more network call per request.</td></tr>
+<tr><th scope="row">5. Database read replicas</th><td>More read capacity.</td><td>Replication lag and stale reads; writes still go to one primary.</td></tr>
+<tr><th scope="row">6. Shards</th><td>Writes and data size scale out.</td><td>Cross-shard queries and transactions are hard, and moving data between shards is a migration.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Steps 5 and 6 are covered on the replication and sharding pages.</p>
+</details>
+<details>
 <summary>Why the session breaks</summary>
 <p>With round robin over N instances, a follow-up request lands on the instance that holds the session with probability 1/N. It misses with probability (N-1)/N: 50% with 2 instances, 75% with 4.</p>
 <p>The same happens to anything else kept in memory: uploads on local disk, in-process caches, scheduled jobs that run once per instance.</p>

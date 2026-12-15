@@ -28,6 +28,19 @@
 <summary>Why it happens</summary>
 <p>A TCP connection is one ordered byte stream. When a segment is missing, the receiver keeps the later ones in its buffer and does not give them to the application. The sender needs at least one more round trip to learn about the loss and send the segment again. For a file that wait is fine. For a live call, late audio is as useless as lost audio.</p>
 <p>The numbers in the picture assume a 100 ms round trip, one frame every 20 ms and fast retransmit after three duplicate ACKs: frame 2 reaches the player about 210 ms after it was sent, not 50 ms. If the lost packet is the last one, no duplicate ACKs follow and the sender waits for the retransmission timeout. That wait is often 200 ms or more, so it is slower.</p>
+<p>TCP, UDP and QUIC make different choices about delivery and order:</p>
+<div class="compare" tabindex="0" role="region" aria-label="TCP, UDP and QUIC compared"><table>
+<thead><tr><th scope="col"></th><th scope="col">TCP</th><th scope="col">UDP</th><th scope="col">QUIC</th></tr></thead>
+<tbody>
+<tr><th scope="row">Connection</th><td>yes, with state on both sides</td><td>none, each datagram stands alone</td><td>yes, on top of UDP</td></tr>
+<tr><th scope="row">Reliability</th><td>retransmits lost data</td><td>none</td><td>retransmits lost data</td></tr>
+<tr><th scope="row">Ordering</th><td>one ordered byte stream</td><td>none</td><td>ordered inside each stream, not between streams</td></tr>
+<tr><th scope="row">Head-of-line blocking</th><td>a lost packet delays all data behind it</td><td>none, a loss affects only that datagram</td><td>a lost packet delays only the streams it carried</td></tr>
+<tr><th scope="row">Congestion control</th><td>built in</td><td>none, your job</td><td>built in</td></tr>
+<tr><th scope="row">Handshake before data</th><td>1 round trip for TCP, more for TLS</td><td>none</td><td>1 round trip with TLS 1.3 included, 0 on resumption</td></tr>
+<tr><th scope="row">Typical use</th><td>APIs, files, databases</td><td>live media, games, DNS</td><td>HTTP/3</td></tr>
+</tbody>
+</table></div>
 </details>
 <details>
 <summary>How the fix works</summary>

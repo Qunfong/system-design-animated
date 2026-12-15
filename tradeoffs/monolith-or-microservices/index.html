@@ -34,6 +34,22 @@
 <p>Start with clear modules in one deployment, and split when teams or load force it.</p>
 </details>
 <details>
+<summary>How far to split</summary>
+<p>It is not a yes or no choice. Move one step at a time, and stop when the next step costs more than it solves. Many teams stop at step 2 or 3.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps from one deployment to a platform">
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">What it adds</th><th scope="col">What it costs</th></tr></thead>
+<tbody>
+<tr><th scope="row">1. One deployment, no clear modules</th><td>Fast start with little ceremony.</td><td>Coupling grows, and every change touches everything.</td></tr>
+<tr><th scope="row">2. Modular monolith</th><td>Clear boundaries inside one deployment, so modules can be tested and understood alone.</td><td>Discipline to keep the boundaries, and one release for all teams.</td></tr>
+<tr><th scope="row">3. Extract one service</th><td>One part gets its own scaling and release cycle.</td><td>The first network boundary, with its failures, and the first saga or outbox.</td></tr>
+<tr><th scope="row">4. Several services, each with its own data</th><td>Teams release independently.</td><td>Tracing, versioned contracts and on-call duty for every service.</td></tr>
+<tr><th scope="row">5. Platform for many teams</th><td>Shared tooling (deploys, gateway, observability) makes autonomy possible at scale.</td><td>A team that builds and runs the platform.</td></tr>
+</tbody>
+</table>
+</div>
+</details>
+<details>
 <summary>Choose modular monolith when</summary>
 <ul>
 <li>One or a few teams.</li>

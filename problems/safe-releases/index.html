@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Canary releases · System design, animated</title>
+<title>Safe releases: canary · System design, animated</title>
 <meta name="theme-color" content="#f7f8fc">
 <link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
 <link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
@@ -13,7 +13,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <main>
 <nav class="crumbs"><a href="../../index.html">All components</a></nav>
-<h1 id="content">Canary releases</h1>
+<h1 id="content">Safe releases: canary</h1>
 <p class="lead">A new version is ready. Try it on a few users before you give it to everyone.</p>
 <figure data-diagram></figure>
 <details class="more">
@@ -32,7 +32,7 @@
 <details>
 <summary>How it works</summary>
 <pre><code>release(version):
-    for share in [5%, 25%, 100%]:
+    for share in [1%, 5%, 25%, 100%]:
         route share of traffic to version
         watch errors and latency for a while
         if clearly worse than the old version:
@@ -47,7 +47,7 @@ database changes:
 <summary>What it costs</summary>
 <ul>
 <li><strong>Two versions at once:</strong> data and messages must be readable by both.</li>
-<li><strong>Signal:</strong> with little traffic, 5% shows nothing.</li>
+<li><strong>Signal:</strong> with little traffic, a small share shows nothing.</li>
 <li><strong>Slower changes:</strong> a column rename becomes several releases.</li>
 </ul>
 </details>
@@ -56,11 +56,20 @@ database changes:
 <p>A small internal tool with a quiet moment and a quick rollback can simply be replaced.</p>
 </details>
 <details>
-<summary>Related techniques</summary>
-<ul>
-<li><strong>Blue-green:</strong> two full environments and one switch; fast to revert, but everyone moves at once.</li>
-<li><strong>Feature flags:</strong> ship the code switched off and turn it on separately.</li>
-</ul>
+<summary>Release strategies compared</summary>
+<div class="compare" tabindex="0" role="region" aria-label="Release strategies compared">
+<table>
+<thead><tr><th scope="col">Strategy</th><th scope="col">How traffic moves</th><th scope="col">Rollback speed</th><th scope="col">Cost</th><th scope="col">Risk</th></tr></thead>
+<tbody>
+<tr><th scope="row">Recreate</th><td>stop the old version, start the new one</td><td>slow: deploy the old version again</td><td>lowest, no extra capacity</td><td>downtime, and every user hits a bad version</td></tr>
+<tr><th scope="row">Rolling</th><td>instances are replaced a few at a time</td><td>medium: roll forward or back the same way</td><td>low, a little spare capacity</td><td>both versions run together, and a bad one spreads while you wait</td></tr>
+<tr><th scope="row">Blue-green</th><td>a full new environment, then one switch</td><td>fast: switch back</td><td>high, two full environments</td><td>everyone moves at once, and the database is shared</td></tr>
+<tr><th scope="row">Canary</th><td>a small share first, then wider in steps</td><td>fast: route the share to 0%</td><td>low to medium, needs routing and good metrics</td><td>small at first, but too little traffic hides problems</td></tr>
+<tr><th scope="row">Feature flags</th><td>the code is live but off, then turned on per user or group</td><td>fastest: switch the flag off</td><td>flag management, and old paths to clean up</td><td>flag combinations multiply, and the database change still needs care</td></tr>
+</tbody>
+</table>
+</div>
+<p>Only the canary is animated above. These strategies combine: a canary or a flag often runs on top of a rolling or blue-green deploy.</p>
 </details>
 <details>
 <summary>Check yourself</summary>

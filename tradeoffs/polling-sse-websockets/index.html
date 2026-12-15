@@ -18,12 +18,13 @@
 <figure data-diagram></figure>
 <div class="compare" tabindex="0" role="region" aria-label="Comparison table">
 <table>
-<thead><tr><th scope="col"></th><th scope="col">Polling</th><th scope="col">Server-sent events</th><th scope="col">WebSockets</th></tr></thead>
+<thead><tr><th scope="col"></th><th scope="col">Polling</th><th scope="col">Long polling</th><th scope="col">Server-sent events</th><th scope="col">WebSockets</th></tr></thead>
 <tbody>
-<tr><th scope="row">Direction</th><td>client asks</td><td>server pushes</td><td>both ways</td></tr>
-<tr><th scope="row">Delay</th><td>up to one interval</td><td>immediate</td><td>immediate</td></tr>
-<tr><th scope="row">Open connections</th><td>none kept open</td><td>one per client</td><td>one per client</td></tr>
-<tr><th scope="row">Effort</th><td>very little</td><td>little, reconnect built into browsers</td><td>reconnect and protocol are yours</td></tr>
+<tr><th scope="row">Direction</th><td>client asks</td><td>client asks, server holds the answer until something changes</td><td>server pushes</td><td>both ways</td></tr>
+<tr><th scope="row">Delay</th><td>up to one interval</td><td>almost immediate, plus the time to send the next request</td><td>immediate</td><td>immediate</td></tr>
+<tr><th scope="row">Open connections</th><td>none kept open</td><td>one waiting request per client</td><td>one per client</td><td>one per client</td></tr>
+<tr><th scope="row">Cost per message</th><td>a request, also when nothing changed</td><td>a new request after every answer</td><td>small, the stream stays open</td><td>small, the connection stays open</td></tr>
+<tr><th scope="row">Effort</th><td>very little</td><td>medium: timeouts and a cursor so no event is missed or repeated between requests</td><td>little, reconnect built into browsers</td><td>reconnect and protocol are yours</td></tr>
 </tbody>
 </table>
 </div>
@@ -31,12 +32,13 @@
 <summary>Explanation</summary>
 <details>
 <summary>In short</summary>
-<p>Take the simplest one that meets the delay you actually need.</p>
+<p>Take the simplest one that meets the delay you actually need. Long polling sits between polling and server-sent events: faster than polling, but every message still costs a new request.</p>
 </details>
 <details>
-<summary>Choose polling or server-sent events when</summary>
+<summary>Choose polling, long polling or server-sent events when</summary>
 <ul>
 <li>Polling: changes are rare or a delay of some seconds is fine.</li>
+<li>Long polling: you need near-live updates but only plain HTTP is available, or SSE and WebSockets do not get through your proxies. Hold each request shorter than the idle timeout of every proxy in the path, and send the id of the last event you saw.</li>
 <li>Server-sent events: live updates from the server, such as progress or notifications.</li>
 </ul>
 </details>

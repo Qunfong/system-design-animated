@@ -28,6 +28,18 @@
 <summary>Why it happens</summary>
 <p>Sharding spreads keys, not work. If one key gets most of the traffic, the shard that owns it gets most of the traffic.</p>
 <p>A shard key that looks even by number of rows can be badly uneven by traffic. Real customers differ by orders of magnitude.</p>
+<p>How you place data decides where the uneven load can appear:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Sharding strategies">
+<table>
+<thead><tr><th scope="col">Strategy</th><th scope="col">How data is placed</th><th scope="col">Benefit</th><th scope="col">Pitfall</th></tr></thead>
+<tbody>
+<tr><th scope="row">Range</th><td>Contiguous ranges of the key, such as dates or id ranges.</td><td>Range scans stay on one or few shards.</td><td>The newest range takes all the writes, so one shard is always hot.</td></tr>
+<tr><th scope="row">Hash</th><td>A hash of the key picks the shard.</td><td>Keys spread evenly.</td><td>Range scans hit every shard. With hash mod N, changing N moves most keys; consistent hashing moves fewer.</td></tr>
+<tr><th scope="row">Directory (lookup)</th><td>A table says which shard holds each key.</td><td>You can move one big customer without touching the rest.</td><td>The lookup is one more component that must be fast and available.</td></tr>
+<tr><th scope="row">Geo</th><td>The user's region picks the shard.</td><td>Low latency and data residency rules are easier to meet.</td><td>Regions differ in size, and queries across regions are slow.</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>How the fix works</summary>
@@ -51,14 +63,27 @@ list_orders(hot shop):
 </details>
 <details>
 <summary>When not to use it</summary>
-<p>Do not shard at all while one database can do the job. Better queries, indexes, a cache, read replicas and a bigger machine are all cheaper.</p>
+<p>Do not shard at all while one database can do the job. Each step below is cheaper than the next, so take them in order:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps before sharding">
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">What it adds</th><th scope="col">What it costs</th></tr></thead>
+<tbody>
+<tr><th scope="row">1. Better queries and indexes</th><td>More from the same machine.</td><td>Analysis time; indexes slow writes a little.</td></tr>
+<tr><th scope="row">2. Cache</th><td>Fewer reads reach the database.</td><td>Stale data and invalidation.</td></tr>
+<tr><th scope="row">3. Read replicas</th><td>More read capacity.</td><td>Replication lag; writes still go to one primary.</td></tr>
+<tr><th scope="row">4. Bigger machine</th><td>More capacity for reads and writes, with no code change.</td><td>A ceiling and a price that grows fast.</td></tr>
+<tr><th scope="row">5. Split by function</th><td>Move one table or service to its own database.</td><td>No joins or transactions across the split.</td></tr>
+<tr><th scope="row">6. Shard</th><td>Writes and data size scale out.</td><td>Fan-out reads, lost cross-shard guarantees, resharding work.</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>Other fixes</summary>
 <ul>
 <li><strong>Own shard:</strong> give the biggest customer a database of its own.</li>
-<li><strong>Cache the hot key:</strong> enough when the load is mostly reads.</li>
 <li><strong>Consistent hashing:</strong> move less data when you add a shard.</li>
+<li><strong>More on hot keys:</strong> caching and other fixes are on the <a href="../hot-keys/index.html">hot keys</a> page.</li>
 </ul>
 </details>
 <details>

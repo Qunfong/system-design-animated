@@ -21,13 +21,38 @@
 <details>
 <summary>In short</summary>
 <p><strong>Problem:</strong> two requests both act on the same old value.</p>
-<p><strong>Fix, atomic check:</strong> let the database test the condition and change the row in one step.</p>
+<p><strong>Fix, atomic check:</strong> let the database test the condition and change the row in one step. For rules that span several rows, you need a stronger isolation level, see the table.</p>
 <p><strong>Price:</strong> writers of the same row queue up.</p>
 </details>
 <details>
 <summary>Why it happens</summary>
 <p>Reading a value, deciding in your code and then writing is only safe if nobody changes the value in between. Under load somebody does.</p>
 <p>Putting both steps in a transaction is not automatically enough. The common default, read committed, lets two transactions read the same value and both write afterwards.</p>
+</details>
+<details>
+<summary>Isolation levels</summary>
+<p>Each level allows fewer anomalies than the one before. This is the textbook view. Real engines differ, see the notes below the table.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Isolation levels and anomalies, textbook view">
+<table>
+<thead><tr><th scope="col">Level</th><th scope="col">Dirty read</th><th scope="col">Non-repeatable read</th><th scope="col">Phantom</th><th scope="col">Lost update</th><th scope="col">Write skew</th></tr></thead>
+<tbody>
+<tr><th scope="row">Read uncommitted</th><td>possible</td><td>possible</td><td>possible</td><td>possible</td><td>possible</td></tr>
+<tr><th scope="row">Read committed</th><td>prevented</td><td>possible</td><td>possible</td><td>possible</td><td>possible</td></tr>
+<tr><th scope="row">Repeatable read</th><td>prevented</td><td>prevented</td><td>possible by the SQL standard</td><td>depends on the engine</td><td>possible</td></tr>
+<tr><th scope="row">Snapshot isolation</th><td>prevented</td><td>prevented</td><td>prevented for reads</td><td>prevented, one writer aborts</td><td>possible</td></tr>
+<tr><th scope="row">Serializable</th><td>prevented</td><td>prevented</td><td>prevented</td><td>prevented</td><td>prevented</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li><strong>Dirty read:</strong> you read a change that is not committed yet. <strong>Non-repeatable read:</strong> the same row has a different value when you read it again. <strong>Phantom:</strong> the same query returns new rows when you repeat it.</li>
+<li><strong>Lost update:</strong> two transactions read the same value, and the second write overwrites the first.</li>
+<li><strong>Write skew:</strong> two transactions read the same rows, check a rule, and then write different rows. Neither write touches the row the other wrote, so no conflict is detected, and together they break the rule. Example: two doctors are on call, each checks that the other is on call and goes off call, and nobody is left.</li>
+<li><strong>PostgreSQL:</strong> read uncommitted behaves as read committed. Repeatable read is snapshot isolation: it prevents phantoms, and a lost update makes one transaction fail. Serializable also stops write skew, and you retry the aborted transaction.</li>
+<li><strong>MySQL InnoDB:</strong> repeatable read is the default. Plain reads use one snapshot, but UPDATE and SELECT ... FOR UPDATE see the latest committed data and lock ranges, so a read in your code followed by a write can still lose an update. Serializable turns plain reads into locking reads.</li>
+<li><strong>Oracle:</strong> has no repeatable read, and its serializable is snapshot isolation, so write skew is still possible. Always check the documentation of your engine.</li>
+</ul>
+<p>To stop write skew you need serializable isolation, a lock on all the rows the rule reads (SELECT ... FOR UPDATE), or a constraint the database can enforce.</p>
 </details>
 <details>
 <summary>How the fix works</summary>

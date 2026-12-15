@@ -33,7 +33,7 @@
 <summary>How the fix works</summary>
 <pre><code>write(key, value):
     database.save(key, value)
-    cache.delete(key)          # delete, do not set
+    cache.delete(key)
 
 read(key):
     value = cache.get(key)
@@ -53,6 +53,19 @@ read(key):
 <details>
 <summary>When not to use it</summary>
 <p>Do not cache what must be exact at the moment of use, such as the amount you actually charge. Read that from the database.</p>
+</details>
+<details>
+<summary>Strategies compared</summary>
+<div class="compare" tabindex="0" role="region" aria-label="Invalidation strategies compared"><table>
+<thead><tr><th scope="col">Strategy</th><th scope="col">How it works</th><th scope="col">Staleness</th><th scope="col">Complexity</th><th scope="col">Failure mode</th></tr></thead>
+<tbody>
+<tr><th scope="row">TTL only</th><td>entries expire by themselves</td><td>up to the whole TTL</td><td>lowest</td><td>old data is served until expiry; a short TTL means more misses</td></tr>
+<tr><th scope="row">Delete on write</th><td>save to the database, then delete the key</td><td>small window</td><td>low</td><td>a lost delete, or a late reader storing the old value, lasts until the TTL</td></tr>
+<tr><th scope="row">Write-through update</th><td>every write updates the database and the cache</td><td>small, but two writers can leave the cache with the older value</td><td>medium</td><td>the cache write fails, or two writers finish in a different order in each place</td></tr>
+<tr><th scope="row">Event-based invalidation</th><td>a change event, such as change data capture, triggers the delete</td><td>seconds, depends on event lag</td><td>high, needs a connector and a queue</td><td>delayed or lost events; the TTL is still the safety net</td></tr>
+<tr><th scope="row">Versioned keys</th><td>the version is part of the key, so a new version is a new key</td><td>none for readers who know the new version</td><td>medium, readers must learn the current version</td><td>old keys pile up until they expire; the version lookup can itself be stale</td></tr>
+</tbody>
+</table></div>
 </details>
 <details>
 <summary>Other fixes</summary>

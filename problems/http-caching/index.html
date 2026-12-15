@@ -20,29 +20,9 @@
 <summary>Explanation</summary>
 <details>
 <summary>In short</summary>
-<p><strong>Problem:</strong> clients, proxies and caches act on the method and the status code, and a plain 200 with the full body on every call wastes bandwidth and time.</p>
+<p><strong>Problem:</strong> a plain 200 with the full body on every call wastes bandwidth and time, although the data rarely changes.</p>
 <p><strong>Fix, conditional GET:</strong> send an ETag with the response. The client repeats the request with If-None-Match, and the server answers 304 with no body while the tag is unchanged. Cache-Control: max-age skips the request entirely.</p>
 <p><strong>Price:</strong> validation still costs a round trip, and max-age can show stale data.</p>
-</details>
-<details>
-<summary>Safe and idempotent methods</summary>
-<ul>
-<li><strong>Safe:</strong> GET, HEAD and OPTIONS do not change state, so a cache, a crawler or a prefetch may call them freely.</li>
-<li><strong>Idempotent:</strong> GET, HEAD, OPTIONS, PUT and DELETE have the same effect on the server whether you send them once or five times. A client may retry them after a timeout.</li>
-<li><strong>Neither:</strong> POST. PATCH is not idempotent by definition either, although a given PATCH can be designed so that it is.</li>
-</ul>
-<p>Idempotent does not mean the same response: the first DELETE can return 204 and the second 404, and the state is the same.</p>
-</details>
-<details>
-<summary>Status codes that matter</summary>
-<ul>
-<li><strong>200 OK:</strong> success with a body. <strong>201 Created:</strong> a new resource, with a Location header. <strong>204 No Content:</strong> success without a body.</li>
-<li><strong>301 Moved Permanently:</strong> the resource has a new address and clients may remember it. <strong>304 Not Modified:</strong> the answer to a conditional request, without a body.</li>
-<li><strong>400 Bad Request:</strong> the request is malformed or invalid. <strong>401 Unauthorized:</strong> not authenticated (the name is misleading). <strong>403 Forbidden:</strong> authenticated, but not allowed. <strong>404 Not Found:</strong> there is no such resource.</li>
-<li><strong>409 Conflict:</strong> the request clashes with the current state, such as a duplicate or an outdated version. <strong>429 Too Many Requests:</strong> rate limited, often with Retry-After.</li>
-<li><strong>500 Internal Server Error:</strong> the server failed. <strong>503 Service Unavailable:</strong> overloaded or in maintenance, often with Retry-After.</li>
-</ul>
-<p>Do not return 200 with an error in the body: caches, retry logic and monitoring all read the status code. As a rule, retry only idempotent requests, and only after 429, 503 or a timeout. A 400 or a 404 will not get better by asking again.</p>
 </details>
 <details>
 <summary>How the fix works</summary>
@@ -57,6 +37,20 @@ changed:  GET /catalog
           If-None-Match: "v7"
           -&gt; 200, ETag: "v8", new body</code></pre>
 <p>With Cache-Control: max-age=60 the client does not ask at all for 60 seconds. no-cache does not mean "do not store": it means store, but validate before every reuse. no-store means do not keep a copy.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Cache-Control directives">
+<table>
+<thead><tr><th scope="col">Directive</th><th scope="col">What it does</th><th scope="col">Reuse without asking?</th><th scope="col">Typical use</th></tr></thead>
+<tbody>
+<tr><th scope="row">max-age=N</th><td>The copy is fresh for N seconds</td><td>Yes, until it expires</td><td>Catalogs, versioned assets</td></tr>
+<tr><th scope="row">no-cache</th><td>Store it, but validate with the server before every reuse</td><td>No, a conditional request goes out</td><td>Data that must be current but is cheap to validate</td></tr>
+<tr><th scope="row">no-store</th><td>Do not keep a copy anywhere</td><td>No, every call is a full request</td><td>Bank pages, tokens, personal data</td></tr>
+<tr><th scope="row">private</th><td>Only the user's own browser may store it</td><td>Yes while fresh, but never from a shared cache</td><td>Per-user responses</td></tr>
+<tr><th scope="row">public</th><td>Shared caches such as a CDN may store it too</td><td>Yes while fresh</td><td>The same response for everyone</td></tr>
+<tr><th scope="row">stale-while-revalidate=N</th><td>For N seconds after expiry, serve the old copy and refresh it in the background</td><td>Yes, during that window</td><td>Content where a short delay in freshness is fine</td></tr>
+</tbody>
+</table>
+</div>
+<p>For methods, status codes and which requests are safe to retry, see <a href="../http-semantics/index.html">HTTP semantics</a>.</p>
 </details>
 <details>
 <summary>What it costs</summary>

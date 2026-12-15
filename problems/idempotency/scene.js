@@ -21,7 +21,7 @@ Diagram.run({
   risk: {items: [
     "Two requests with one key can arrive together: a unique index decides.",
     "Save the key and do the work in one transaction, or a crash splits them.",
-    "The client must read \"already executed\" as paid, not as failed."
+    "A repeat with the same key must get the stored answer, not a new charge."
   ]},
   nodes: {
     client: {kind: "clients", at: [150, 308], caption: "Client", color: violet, metric: "order 42"},
@@ -65,11 +65,11 @@ Diagram.run({
     {
       seconds: 6,
       title: "Same key again",
-      note: "payment-A is already known and executed, so it is rejected.",
+      note: "payment-A is already done, so the stored result comes back. No new charge.",
       monitor: () => 0,
       nodes: t => ({payments: t > 2.4 ? {color: amber, metric: "payment-A known"} : {metric: "key payment-A"}, client: {metric: "key payment-A"}, ledger: {metric: "1 charge"}}),
       traffic: d => {
-        d.flow(toService, [0.6, 3.2], 2.4, {color: amber, back: red, label: "payment-A again", backLabel: "rejected"});
+        d.flow(toService, [0.6, 3.2], 2.4, {color: amber, back: green, label: "payment-A again", backLabel: "same answer"});
         if (d.t > 1.8) {
           d.block("payments", "ledger", red);
           d.text("never reaches the ledger", 525, 165, red);
@@ -86,8 +86,8 @@ Diagram.run({
       traffic: d => keys(d, [
         [0.5, 215, "payment-A: unknown, so charge", "#ffffff", violet],
         [2, 265, "payment-A | charged €10", "#d9f7ea", green],
-        [3.5, 325, "payment-A again: key exists", "#fde3e8", red],
-        [4.8, 375, "409: already executed", "#fde3e8", red]
+        [3.5, 325, "payment-A again: key exists", "#ffffff", amber],
+        [4.8, 375, "same answer again, no charge", "#d9f7ea", green]
       ])
     }
   ]

@@ -28,6 +28,17 @@
 <summary>Why it happens</summary>
 <p>When clients talk to every service, they need to know your internal layout. Every split or rename then forces a client release, and each service repeats the same entry checks.</p>
 <p>Calls over a mobile network are far more expensive than calls between your own services. Combining on the server side moves the chatter to the fast network.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From direct calls to gateway and BFF">
+<table>
+<thead><tr><th scope="col">Step</th><th scope="col">What it adds</th><th scope="col">What it costs</th></tr></thead>
+<tbody>
+<tr><th scope="row">1. Clients call services directly</th><td>Nothing extra to run.</td><td>Clients know your internal layout, make many calls per screen, and each service repeats auth.</td></tr>
+<tr><th scope="row">2. Reverse proxy</th><td>One address, path routing and TLS in one place.</td><td>Still many calls per screen, and no combining of answers.</td></tr>
+<tr><th scope="row">3. API gateway</th><td>Auth, rate limiting and combining answers, so one call per screen.</td><td>A critical component that teams queue to change, and a tempting place for business rules.</td></tr>
+<tr><th scope="row">4. Gateway plus a BFF per client type</th><td>Each client, such as mobile and web, gets the shape of data it needs from a team that owns it.</td><td>More components to run, and code duplicated between the BFFs.</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>How the fix works</summary>

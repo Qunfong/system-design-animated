@@ -30,6 +30,16 @@
 </details>
 <details>
 <summary>How the fix works</summary>
+<p>Orchestrators such as Kubernetes know three kinds of probe. Each answers a different question, so each needs a different check:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Kinds of health check compared"><table>
+<thead><tr><th scope="col">Check</th><th scope="col">Question</th><th scope="col">On failure</th><th scope="col">Must not check</th></tr></thead>
+<tbody>
+<tr><th scope="row">Startup</th><td>Has the process finished starting?</td><td>keep waiting; restart after the allowed time</td><td>nothing beyond start-up work; liveness and readiness wait until it passes</td></tr>
+<tr><th scope="row">Liveness</th><td>Can this process still make progress?</td><td>restart the instance</td><td>shared dependencies such as the database; a restart does not repair them</td></tr>
+<tr><th scope="row">Readiness</th><td>Can this instance serve requests now?</td><td>remove from rotation, no restart</td><td>shared dependencies that all instances use, or all of them go out at once</td></tr>
+<tr><th scope="row">Passive (outlier detection)</th><td>Do real requests to it fail?</td><td>the load balancer ejects it for a while</td><td>not a probe; it needs real traffic and sees only errors that already happened</td></tr>
+</tbody>
+</table></div>
 <pre><code>GET /live    200 if the process can still make progress
              fail: restart the instance
 GET /ready   200 if this instance can serve requests now

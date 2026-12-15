@@ -21,7 +21,7 @@
 <details>
 <summary>In short</summary>
 <p><strong>Problem:</strong> a retried payment is executed twice.</p>
-<p><strong>Fix, idempotency key:</strong> the client sends one key per intent, and the server rejects a key it has already executed.</p>
+<p><strong>Fix, idempotency key:</strong> the client sends one key per intent, and the server runs the work once and returns the stored first answer for a repeated key.</p>
 <p><strong>Price:</strong> storage and cleanup for keys, and care around half-finished requests.</p>
 </details>
 <details>
@@ -32,24 +32,36 @@
 <details>
 <summary>How the fix works</summary>
 <pre><code>pay(key, order):
-    claim key as "processing"        # unique, atomic
+    claim key as "processing" with a hash of the request
     if key already existed:
-        if finished: reject with 409 "already executed"
+        if hash differs: reject with 422
+        if finished: return the stored first response
         else: reject with 409 "still processing"
 
     result = provider.charge(order, key)
-    mark key as finished
+    store result, mark key as finished
     return result
 
 client:
-    409 "already executed"  -&gt;  treat as paid</code></pre>
+    "still processing"  -&gt;  wait, then retry with the same key</code></pre>
+<div class="compare" tabindex="0" role="region" aria-label="Request states and server behaviour">
+<table>
+<thead><tr><th scope="col">Request</th><th scope="col">Server does</th><th scope="col">Why</th></tr></thead>
+<tbody>
+<tr><th scope="row">Unknown key</th><td>claims the key, runs the work, stores the result</td><td>this is the first attempt</td></tr>
+<tr><th scope="row">Key in progress</th><td>rejects with 409 or makes the caller wait</td><td>a second run would double the work</td></tr>
+<tr><th scope="row">Key done, same body</th><td>returns the stored first response, same status and body</td><td>the client gets the answer it lost, and nothing runs again</td></tr>
+<tr><th scope="row">Key done, different body</th><td>rejects with its own error, for example 422</td><td>the client reused a key by mistake, so a stored answer would be wrong</td></tr>
+</tbody>
+</table>
+</div>
 </details>
 <details>
 <summary>What it costs</summary>
 <ul>
-<li><strong>Client work:</strong> a rejection now means success, and every client has to know that. The alternative is to save the first answer and return it again.</li>
+<li><strong>Stored answers:</strong> you keep the full first response for every key, and a duplicate gets it back as if it were new. The client needs no special case, but a request still in progress needs a clear answer such as 409.</li>
 <li><strong>Storage:</strong> every key is kept for a while. Too short and a late retry charges again.</li>
-<li><strong>Half-finished work:</strong> if you crash after charging but before storing, the key stays "processing". Pass the same key to the provider so finishing it is safe.</li>
+<li><strong>Half-finished work:</strong> if you crash after charging but before storing, the key stays "processing". Pass the same key to the provider, so running the charge again is safe.</li>
 </ul>
 </details>
 <details>
@@ -65,7 +77,7 @@ client:
 </details>
 <details>
 <summary>Check yourself</summary>
-<p>Two identical requests arrive at the same millisecond. Which line of the pseudocode stops the double charge, and what must it guarantee?</p>
+<p>Two identical requests arrive at the same millisecond. Which line of the pseudocode stops the double charge, and what must it guarantee? What does the second request get back?</p>
 </details>
 </details>
 </main>

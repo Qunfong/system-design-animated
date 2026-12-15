@@ -14,6 +14,10 @@ python -m http.server 8765
 
 Open http://localhost:8765. There is no build step.
 
+## License
+
+Code and text: MIT, copyright (c) 2026 Qunfong. See `LICENSE`.
+
 ## Fonts
 
-Inter and JetBrains Mono, SIL Open Font License 1.1. Copyright and license are embedded in each file.
+Inter and JetBrains Mono keep their own license: SIL Open Font License 1.1. Copyright and license are embedded in each file.

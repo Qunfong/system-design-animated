@@ -1,2 +1,4 @@
 *.class
 preview.png
+/problems/*/*.gif
+/tradeoffs/*/*.gif

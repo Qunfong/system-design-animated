@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OAuth 2.0 with PKCE · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">OAuth 2.0: authorization code with PKCE</h1>
+<p class="lead">A calendar app needs to read your events. It should not get your password to do that.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> giving an app the password gives it everything, with no limit and no way to cut one app off.</p>
+<p><strong>Fix, authorization code flow with PKCE:</strong> the user signs in at the authorization server, and the app swaps a one-time code for a short-lived access token and a refresh token.</p>
+<p><strong>Price:</strong> more moving parts, and every shortcut is a hole: tokens in a URL, a missing state or PKCE, or an access token used as proof of identity.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A password has no scope and no expiry, and the app has to store it. OAuth 2.0 splits the roles: the user, the client app, the authorization server and the API. The browser only carries redirects. The tokens travel on a direct call between the app and the authorization server, so they never pass through the URL. The access token says what the bearer may do, for how long, and on which API. It does not say who signed in: OAuth 2.0 is about authorization. For identity, OpenID Connect adds an ID token meant for the app. The meter "endpoints open" counts the API endpoints the app can call. With the password it is every endpoint, 120 in this example. With a token it is only the granted scope, 4 in this example, and 0 before any token is issued.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>login():
+    state = random()
+    verifier = random()
+    challenge = base64url(sha256(verifier))
+    save(session, state, verifier)
+    redirect browser to authorizationServer/authorize
+        with response_type=code, client_id, redirect_uri, scope,
+        state, code_challenge=challenge, code_challenge_method=S256
+
+callback(code, state):
+    if state differs from session.state: reject
+    tokens = POST authorizationServer/token
+        with grant_type=authorization_code, code, redirect_uri,
+        client_id, code_verifier=verifier
+    keep tokens on the server
+
+callApi():
+    send "Authorization: Bearer " + accessToken
+
+when the access token has expired:
+    POST authorizationServer/token with grant_type=refresh_token</code></pre>
+<p>The server compares sha256(verifier) with the challenge it saw first. Only the app that started the flow knows the verifier, so a stolen code is useless without it. State ties the callback to the browser session that started the flow, so a forged callback is rejected. A confidential client also authenticates with a client secret at the token call. PKCE adds a check that does not depend on a secret, and is now recommended for every client, public or confidential.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Token storage:</strong> never in a URL (history, logs, Referer header) and not in localStorage, where any injected script can read it. Keep tokens on the server and give the browser a session cookie with HttpOnly, Secure and SameSite.</li>
+<li><strong>Refresh logic:</strong> short access tokens need refresh handling. Rotate refresh tokens: every refresh returns a new one and invalidates the old one. If an old one is used again, treat it as theft and revoke the whole chain.</li>
+<li><strong>Revocation delay:</strong> a leaked access token works until it expires, as with any signed token.</li>
+<li><strong>Identity:</strong> to know who signed in, request the openid scope and validate the ID token. Do not read the access token for that.</li>
+<li><strong>Redirect URI:</strong> register it exactly. A loose match lets an attacker receive the code.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Server to server calls with no user use the client credentials grant. A single first-party app with its own backend can use a plain session cookie login, which is simpler.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Device code flow:</strong> for TVs and command line tools without a browser.</li>
+<li><strong>Opaque tokens with introspection:</strong> the API asks the authorization server about a token, so revocation is fast. It costs a call, or a short cache.</li>
+<li><strong>Implicit flow and password grant:</strong> older shortcuts. Current security guidance advises against them.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your app receives an access token for the calendar API and treats it as proof that the user is alice. Why is that wrong, what could an attacker do, and what should the app use instead?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

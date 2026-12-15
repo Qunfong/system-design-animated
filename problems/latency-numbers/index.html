@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latency numbers · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Latency numbers</h1>
+<p class="lead">In the design review someone says "it is just one more call", and nobody asks what a call costs.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a memory read, a disk read, a call inside a datacenter and a call across an ocean differ by many orders of magnitude, but they look the same in code.</p>
+<p><strong>Fix, count the calls:</strong> know the rough ladder, add up the sequential calls on the critical path, then batch, parallelize or move the data closer.</p>
+<p><strong>Price:</strong> copies that can be stale, memory that must hold them, and more moving parts.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Every step down the ladder adds a physical limit. Memory is on the board, an SSD is behind a controller, another machine is behind a network, and another continent is behind distance. Light in fiber covers about 200 km per millisecond, so a 1 ms round trip can reach at most 100 km away, however good the hardware is.</p>
+<p>The figures on the page are rounded orders of magnitude from the classic "latency numbers" tables: L1 cache about 1 ns, main memory about 100 ns, random SSD read about 100 µs, round trip inside one datacenter about 500 µs, round trip between two far-apart continents about 150 ms (a nearer pair is less, 70 to 100 ms). A read from a local cache costs more than raw memory, about 1 µs with lookup and copy. Your hardware and cloud will differ by a factor of 2 to 5. The ratios are what matter.</p>
+<p>Sequential calls add up, because each one waits for the one before it. Ten calls at 150 ms is 1.5 s, and a page that needs ten is slow before any code runs.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>budget:  the page must answer in 200 ms
+for each call on the critical path:
+  independent of another call?   run both at once: cost is the max, not the sum
+  several calls to one service?  send one request with many ids
+  data changes rarely?           keep a copy next to the code
+total = sum of what is left, one hop at a time</code></pre>
+<p>Write the budget down before the review. "One more call" then has a price: 0.5 ms in the same datacenter, 150 ms to a far-apart region.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Staleness:</strong> a local copy answers fast and can be out of date.</li>
+<li><strong>Memory:</strong> only what fits in RAM can be close, so hit rate depends on size.</li>
+<li><strong>Bigger failure unit:</strong> one batched call that fails fails all its items.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Work nobody waits for, such as a nightly job or a queue consumer, does not need a latency budget. Data that must be exact at read time, such as a balance before a payment, should not come from a copy.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Regional read replicas:</strong> keep reads in the user's region, send only writes far away.</li>
+<li><strong>Push the work to the data:</strong> one query that joins in the database instead of many lookups from the service.</li>
+<li><strong>CDN:</strong> for static content, the closest copy is already at the edge.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A request makes 20 sequential calls to a service in the same datacenter. The service moves to another continent. What does the request wait for now, and which two changes bring it down without moving the service back?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

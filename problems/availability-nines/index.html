@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Availability and nines · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Availability and nines</h1>
+<p class="lead">A customer wants 99.99% instead of 99.9%, and the answer in the meeting is "it is only one more nine".</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> every nine cuts the allowed downtime by 10, and the parts of a system multiply, so the promise is harder than it sounds and lower than the parts suggest.</p>
+<p><strong>Fix, do the arithmetic first:</strong> convert the target to minutes, multiply availability along the request path, then add redundancy where the weakest tier is.</p>
+<p><strong>Price:</strong> more machines, automatic failover that must itself be tested, and failures that are not independent.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Availability is the share of time the service works. Downtime per year is (1 - availability) x 525,600 minutes, in a 365-day year. That gives about 3.65 days at 99%, 8.8 hours at 99.9%, 52.6 minutes at 99.99%, 5.3 minutes at 99.999% and 32 seconds at 99.9999%. Per 30-day month, 99.9% is 43.2 minutes and 99.99% is 4.3 minutes.</p>
+<p>When a request needs several parts, all of them must work, so availabilities multiply: 0.999 x 0.999 x 0.999 is about 0.997. Three "three nines" parts make a "two and a half nines" system, about 26 hours a year.</p>
+<p>Two copies in parallel fail only when both fail: 1 - 0.001 x 0.001 = 99.9999%. This is a model. It assumes independent failures and a failover that works every time.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>target = 99.99%  ->  budget = 4.3 min / month
+for each part on the request path:
+  chain = chain x availability(part)
+if chain &lt; target:
+  find the lowest part, run 2 or more copies of it
+  check: do the copies share a deploy, a zone, a config, a dependency?
+  automate failover: a human cannot react inside the budget</code></pre>
+<p>With one tier doubled the chain in the animation is still 0.999 x 0.999999 x 0.999, about 99.8%. The lowest tiers decide the number, so redundancy goes where the weakest part is.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Money:</strong> two or more copies of every tier you need to protect, plus the capacity to survive losing one.</li>
+<li><strong>Correlated failure:</strong> one bad deploy or one expired certificate takes every copy at once.</li>
+<li><strong>Speed of change:</strong> a budget of minutes slows risky releases, or forces canary releases and automatic rollback.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>An internal tool or a batch job that can wait an hour does not need four nines. Pick the target from what an outage costs, not from what sounds good, and agree what counts as down (errors, slowness, planned maintenance) before you measure.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Graceful degradation:</strong> keep the core path small and let optional features fail alone.</li>
+<li><strong>Fewer hops:</strong> removing a part from the chain beats duplicating it.</li>
+<li><strong>Error budget:</strong> turn the target into minutes that the team spends on releases.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A request goes through a load balancer (99.99%), a service (99.9%) and a database (99.95%). What is the chain, and which part do you make redundant first?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tail latency · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Tail latency</h1>
+<p class="lead">The dashboard shows a 30 ms median, but users say the pages are slow.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a rare slow call becomes a common slow page when one request fans out to many calls.</p>
+<p><strong>Fix, measure and hedge:</strong> track p99 from histograms, reduce the fan-out, and send a second copy of an idempotent read to another replica when the first is slower than p95.</p>
+<p><strong>Price:</strong> about 5% more load, and the copy only helps if the replicas are slow independently.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A page that needs n calls is fast only if all n are fast. If each call is fast with probability 0.99, the page is fast with probability 0.99^n.</p>
+<ul>
+<li><strong>1 call:</strong> 1% of pages are slow.</li>
+<li><strong>20 calls:</strong> 1 - 0.99^20 = 18% slow.</li>
+<li><strong>50 calls:</strong> about 40% slow.</li>
+<li><strong>100 calls:</strong> about 63% slow.</li>
+</ul>
+<p>This assumes the calls are slow independently. The numbers are rounded: with exactly 1% of calls at 1,000 ms the p99 sits right on the edge, with a little more than 1% it is 1,000 ms. Typical causes of a slow call are a garbage collection pause, a noisy neighbor, a queue behind a big request, a cold cache and a retransmitted packet.</p>
+</details>
+<details>
+<summary>Do not average percentiles</summary>
+<p>Instance A has 980 requests, all at 10 ms or less, so its p99 is 10 ms. Instance B has 20 requests that all take 1,000 ms, so its p99 is 1,000 ms. The average of the two p99 values is 505 ms. The p99 of all 1,000 requests is 1,000 ms, because 2% of them are slow.</p>
+<p>Percentiles do not add up or average, and the mean of a p50 is not the p50. Store latency as histograms with fixed buckets, add the buckets of all instances, and read the percentile from the merged histogram.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>send request to replica A
+wait for the p95 latency of A
+if there is no answer yet:
+    send the same request to replica B
+take the first answer, cancel the other</code></pre>
+<p>Only the 5% of calls that are slower than p95 get a copy, so a slow call ends after about the p95 plus a normal answer, not after 1,000 ms. If the two replicas are slow independently, both are slow with probability 1% x 1% = 0.01%. For a page with 20 calls that is about 0.2%, or 2 slow pages in 1,000.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Load:</strong> about 5% more requests with a p95 delay. A fixed delay can double the load when every call is slow.</li>
+<li><strong>Safety:</strong> the call must be idempotent, or the work happens twice.</li>
+<li><strong>Complexity:</strong> cancellation, and a delay that follows the real p95.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Writes that are not idempotent, and a system that already runs at its capacity limit: extra copies make the overload worse. If the slowness has one shared cause, such as an overloaded database, both copies are slow.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Fewer calls per page:</strong> batch, or cache.</li>
+<li><strong>Partial result:</strong> answer without the slow widget after a deadline.</li>
+<li><strong>Load shedding and timeouts:</strong> stop queues from building up.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A page calls 50 services, and each one answers fast 99% of the time. How often is the page fast?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unique ids · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Unique ids</h1>
+<p class="lead">You add a second writer, and two rows get the same auto-increment id.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a counter is unique only while one place owns it. Several writers or shards each hand out the same next number.</p>
+<p><strong>Fix, time-based ids:</strong> pack timestamp, machine id and a per-millisecond sequence into 64 bits, so every machine makes unique ids alone and they grow with time.</p>
+<p><strong>Price:</strong> you depend on clocks and on unique machine ids, and ids reveal when they were made.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An auto-increment column is a single counter in a single database. After you shard, add a second primary or merge data, each counter is independent. A random UUID v4 avoids that, with 122 random bits, but it lands on a random page of every B-tree index and takes 16 bytes instead of 8.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>id = (timestamp_ms - epoch) shifted left 22
+   | machine_id            shifted left 12
+   | sequence
+
+layout: 1 unused bit | 41 bit time | 10 bit machine | 12 bit sequence
+
+next_id():
+    now = clock_ms()
+    if now &lt; last:       wait or fail
+    if now == last:      sequence = sequence + 1
+                         if sequence overflows: wait for the next ms
+    else:                sequence = 0
+    last = now</code></pre>
+<p>41 bits of milliseconds cover about 69.7 years from your chosen epoch. 10 bits allow 1,024 machines, and 12 bits allow 4,096 ids per millisecond on each. The top bit stays 0 so ids are positive in a signed 64-bit type.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Clock skew:</strong> a clock that steps back can reissue an id that already exists. Refuse to issue until the clock catches up.</li>
+<li><strong>Machine ids:</strong> every running generator needs its own. Hand them out from a registry or a lease, not by hand.</li>
+<li><strong>Order:</strong> ids are roughly sorted by time. Two machines with slightly different clocks can hand out ids in the wrong order, so do not use them as a strict event order.</li>
+<li><strong>Leakage:</strong> anyone can read the creation time, and estimate your volume, from an id.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>One database and one writer: a sequence is simpler, smaller and strictly ordered. If ids must be unguessable, use a random id as the public identifier.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Id ranges:</strong> each writer reserves a block of ids from a central counter.</li>
+<li><strong>Time-ordered UUIDs (v7):</strong> a timestamp prefix plus random bits, with no machine ids to assign.</li>
+<li><strong>UUID v4:</strong> fine when write volume is low or the key is not the clustered index.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A generator restarts after a crash and its clock is 2 seconds behind where it was. What can go wrong, and what should the generator do?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

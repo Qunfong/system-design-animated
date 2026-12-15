@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quorum reads and writes · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Quorum reads and writes</h1>
+<p class="lead">The data lives on three nodes and one is down. Which nodes must you ask so you never read an old value?</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> with several copies, a write acknowledged by some nodes and a read answered by others can miss each other.</p>
+<p><strong>Fix, quorums:</strong> write to W nodes and read from R nodes, with R + W greater than N. Every read set then shares a node with the last successful write set.</p>
+<p><strong>Price:</strong> every operation waits for several nodes, a sloppy quorum weakens the guarantee, and concurrent writes still need conflict resolution.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Copies are updated at different moments, and a node can be down or slow while a write happens. If you acknowledge after one node and read from one node, the read can hit a copy that never saw the write. The counting argument is simple: a write set of W nodes and a read set of R nodes, out of N, must share at least R + W - N nodes. When R + W is greater than N, that is at least one. That shared node has the latest write, and the reader picks the reply with the highest version. This needs a version on every value, such as a counter, a timestamp or a version vector. The numbers in the picture, such as 90 ms, are examples.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>write(key, value):
+    version = nextVersion(key)
+    send (version, value) to all N replicas
+    wait for W acknowledgements
+    if fewer than W arrive in time: return error
+
+read(key):
+    ask the replicas
+    wait for R replies
+    newest = the reply with the highest version
+    send newest to replicas that answered with an older one
+    return newest.value</code></pre>
+<p>Sending the newest value back to stale replicas is called read repair. It heals copies that missed a write while they were down.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Latency:</strong> a write is as slow as its W-th fastest ack, and a read as its R-th fastest reply. A slow node only hurts when W or R needs it.</li>
+<li><strong>Availability:</strong> with N=3, W=2 and R=2 you survive one node down. With two down, nothing works. W=N makes writes fail on any single failure.</li>
+<li><strong>Sloppy quorum:</strong> some systems accept a write on other nodes when the home nodes are unreachable and hand it over later. The W acks then need not include the nodes a reader asks, so the overlap guarantee is gone until the handoff completes.</li>
+<li><strong>Concurrent writes:</strong> two clients can both reach W nodes with different values. You need version vectors and a merge rule, or last write wins, which can silently drop one of them.</li>
+<li><strong>Not full strong consistency:</strong> R + W &gt; N makes a read overlap the last completed write, but it is not linearizable. A write that failed after reaching fewer than W nodes can still be seen by some reads, and a read that runs during a write can return either value.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>When you need one global order of operations, transactions or compare-and-set. Use a leader with consensus, or a single-leader database. Quorum reads and writes fit leaderless stores that favor availability.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Single leader with replicas:</strong> simple order of writes. Failover and replica lag become your problem.</li>
+<li><strong>Consensus:</strong> a majority decides every write in one agreed order, at the price of more round trips.</li>
+<li><strong>CRDTs:</strong> data types designed so concurrent updates merge without conflicts.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>N=5. You choose W=3 and R=2. Is a read guaranteed to see the last successful write? What changes with W=3 and R=3, and what happens when three nodes are down?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

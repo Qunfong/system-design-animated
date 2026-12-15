@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latency vs throughput · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Latency vs throughput</h1>
+<p class="lead">Each request still takes 100 ms and the load did not change, yet users now wait seconds.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> latency is how long one request takes, throughput is how many finish per second, and when arrivals exceed throughput a queue builds and latency grows with it.</p>
+<p><strong>Fix, size for the rate:</strong> compute capacity as concurrency divided by time per request, keep arrivals below it, and cap the queue.</p>
+<p><strong>Price:</strong> more concurrent load on the dependency, and refused requests at the limit.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>The two numbers are linked by Little's law: requests in flight = throughput x latency. With 10 workers and 0.1 s per request, 10 in flight means at most 100 requests per second. If the database slows to 0.2 s, the same 10 workers give 50 per second, and 80 arriving requests per second are now too many.</p>
+<p>Above capacity the queue grows by (arrival rate - capacity) each second. At 120 against 100 that is 20 a second, so after 10 s there are 200 waiting. A new request waits 200 / 100 = 2 s, plus its own 0.1 s. The page uses this even arrival pattern to keep the arithmetic exact.</p>
+<p>Real traffic arrives in bursts, so waits already appear below 100% utilization, and they climb steeply as you approach it. Treat 100% as the wall, not as a target.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>capacity   = workers / seconds per request
+in flight  = throughput x latency
+if arrival rate &gt; capacity:
+  queue grows, wait = queued / capacity
+do:
+  keep arrival rate under about 70% of capacity (a rule of thumb)
+  bound the queue; when full, refuse (429 or 503) at once
+  workers needed = rate x latency, then add headroom</code></pre>
+<p>Faster code lowers latency and raises capacity at the same time. More workers raise capacity and leave latency unchanged.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Dependency load:</strong> 20 workers means up to 20 concurrent calls on the database, which needs its own pool limits.</li>
+<li><strong>Refusals:</strong> a bounded queue returns errors under overload. That is the point, and clients need to handle it.</li>
+<li><strong>Headroom:</strong> running at about 70%, a common rule of thumb and not a law, means paying for capacity you do not always use.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Batch and offline work cares about throughput only, so a deep queue is fine as long as the job finishes in time. For interactive requests, optimize latency at the percentile users feel, such as p99, and not the average.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Load shedding and backpressure:</strong> refuse early so the queue never gets deep.</li>
+<li><strong>Autoscaling:</strong> add workers when the queue grows, with the delay that startup brings.</li>
+<li><strong>Batching:</strong> raise throughput by handling several items per call, at the cost of latency per item.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A service has 50 workers and each request takes 250 ms. What is its maximum throughput, and how many requests are in flight at that rate?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,4 +1,21 @@
 (() => {
+  const KINDS = [
+    {id: "basics", kind: "basics", title: "Basics", intro: "Numbers and laws behind every design decision."},
+    {id: "blocks", kind: "block", title: "Building blocks", intro: "Components and algorithms you choose and combine."},
+    {id: "problems", kind: "problem", title: "Problems and fixes", intro: "A production failure, its fix, and what the fix costs."},
+    {id: "tradeoffs", kind: "tradeoff", title: "Trade-offs", intro: "Two good options, and how to choose."}
+  ];
+  const LEVELS = ["Foundations", "Practitioner", "Senior"];
+  const GROUP_LIMIT = 6;
+  const seenKey = "seen";
+
+  const items = [
+    ...SITE.topics.map(topic => ({...topic, folder: "problems"})),
+    ...SITE.tradeoffs.map(tradeoff => ({...tradeoff, folder: "tradeoffs", symptom: tradeoff.question}))
+  ].filter(item => item.done);
+
+  const state = {level: 0, area: "", expanded: new Set()};
+
   function element(tag, parent, className, text) {
     const created = document.createElement(tag);
     if (className) created.className = className;
@@ -7,50 +24,37 @@
     return created;
   }
 
-  function entry(list, topic) {
-    const item = element("li", list);
-    element("strong", item, "symptom", topic.symptom);
-    const answer = element("span", item, "answer");
-    if (topic.done) element("a", answer, "", topic.title).href = `problems/${topic.slug}/index.html`;
-    else {
-      answer.append(topic.title);
-      element("span", answer, "planned", "planned");
-    }
-    element("span", item, "trap", `Watch out: ${topic.trap}`);
-  }
-
-  function group(host, id, title, intro, topics) {
-    const heading = element("h2", host, "", title);
-    heading.id = id;
-    if (intro) element("p", host, "lead", intro);
-    const list = element("ul", host, "map");
-    topics.forEach(topic => entry(list, topic));
-  }
-
-  const seenKey = "seen";
-
   const seen = () => new Set(JSON.parse(localStorage.getItem(seenKey) ?? "[]"));
 
   function markSeen(name) {
     if (!name.querySelector(".seen")) element("span", name, "seen", "seen");
   }
 
-  function tile(list, topic, open, folder = "problems") {
+  function pips(parent, level) {
+    const badge = element("span", parent, "level");
+    badge.title = `Level ${level}: ${LEVELS[level - 1]}`;
+    for (let i = 1; i <= 3; i++) element("i", badge, i <= level ? "on" : "");
+  }
+
+  function tile(list, item, open) {
     const link = element("a", element("li", list, "tile"));
-    link.href = `${folder}/${topic.slug}/index.html`;
-    const image = element("img", element("span", link, "shot"));
-    Object.assign(image, {src: `${folder}/${topic.slug}/still.png`, alt: "", width: 1600, height: 584, loading: "lazy"});
-    const name = element("strong", link, "", topic.title);
-    element("span", link, "symptom", topic.symptom ?? topic.question);
-    element("span", link, "trap", `⚡ ${topic.trap[0].toUpperCase()}${topic.trap.slice(1)}`);
-    if (seen().has(topic.slug)) markSeen(name);
+    link.href = `${item.folder}/${item.slug}/index.html`;
+    const shot = element("span", link, "shot");
+    const image = element("img", shot);
+    Object.assign(image, {src: `${item.folder}/${item.slug}/still.png`, alt: "", width: 1600, height: 584, loading: "lazy"});
+    pips(shot, item.level);
+    const name = element("strong", link, "", item.title);
+    element("span", link, "symptom", item.symptom);
+    element("span", link, "trap", `⚡ ${item.trap[0].toUpperCase()}${item.trap.slice(1)}`);
+    if (seen().has(item.slug)) markSeen(name);
     link.addEventListener("click", event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey) return;
       event.preventDefault();
-      localStorage.setItem(seenKey, JSON.stringify([...seen().add(topic.slug)]));
+      localStorage.setItem(seenKey, JSON.stringify([...seen().add(item.slug)]));
       markSeen(name);
       open(link.href);
     });
+    return link.parentElement;
   }
 
   function viewer() {
@@ -72,50 +76,123 @@
     };
   }
 
-  function section(host, id, title, intro, classes) {
-    const heading = element("h2", host, "", title);
-    heading.id = id;
-    element("p", host, "intro", intro);
-    return element("ul", host, classes);
+  const ofKind = kind => items.filter(item => item.kind === kind.kind);
+
+  function home(view) {
+    const doors = element("ul", view, "doors");
+    KINDS.forEach(kind => {
+      const group = ofKind(kind);
+      if (!group.length) return;
+      const link = element("a", element("li", doors, "door"));
+      link.href = `#${kind.id}`;
+      const picture = group[Math.floor(group.length / 2)];
+      const image = element("img", element("span", link, "shot"));
+      Object.assign(image, {src: `${picture.folder}/${picture.slug}/still.png`, alt: "", width: 1600, height: 584});
+      element("strong", link, "", kind.title);
+      element("span", link, "symptom", kind.intro);
+      const done = group.filter(item => seen().has(item.slug)).length;
+      element("span", link, "count", `${group.length} pages, ${done} seen`);
+    });
+    const legend = element("p", view, "legend", "Levels are a hint, nothing is locked: ");
+    LEVELS.forEach((name, index) => {
+      pips(legend, index + 1);
+      legend.append(` ${name}  `);
+    });
   }
 
-  function filter(host, query, empty) {
+  function chips(parent, label, options, current, choose) {
+    const row = element("div", parent, "chips");
+    row.setAttribute("aria-label", label);
+    options.forEach(([value, text]) => {
+      const chip = element("button", row, value === current ? "on" : "", text);
+      chip.setAttribute("aria-pressed", value === current);
+      chip.addEventListener("click", () => choose(value));
+    });
+  }
+
+  function section(view, kind, open, redraw) {
+    element("h2", view, "", kind.title);
+    element("p", view, "intro", kind.intro);
+    const group = ofKind(kind);
+    const filters = element("div", view, "filters");
+    chips(filters, "Level", [[0, "All levels"], ...LEVELS.map((name, index) => [index + 1, `${index + 1} ${name}`])], state.level, value => {
+      state.level = value;
+      redraw();
+    });
+    const areas = SITE.areas.filter(area => group.some(item => item.area === area.id));
+    if (areas.length > 1) {
+      chips(filters, "Category", [["", "All categories"], ...areas.map(area => [area.id, `${area.title} ${group.filter(item => item.area === area.id).length}`])], state.area, value => {
+        state.area = value;
+        redraw();
+      });
+    }
+    const byLevel = (a, b) => a.level - b.level || a.title.localeCompare(b.title);
+    const shown = areas.length > 1 ? areas.filter(area => !state.area || area.id === state.area) : [{id: "", title: "", intro: ""}];
+    shown.forEach(area => {
+      const members = group.filter(item => !area.id || item.area === area.id).sort(byLevel);
+      if (area.id) {
+        element("h3", view, "", `${area.title} (${members.length})`);
+        element("p", view, "intro", area.intro);
+      }
+      const expanded = state.expanded.has(area.id) || state.area === area.id || !area.id;
+      const visible = expanded ? members : members.slice(0, GROUP_LIMIT);
+      const list = element("ul", view, "tiles");
+      visible.forEach(item => {
+        const created = tile(list, item, open);
+        if (state.level && item.level !== state.level) created.classList.add("dim");
+      });
+      if (members.length > visible.length) {
+        const more = element("button", view, "more", `Show all ${members.length}`);
+        more.addEventListener("click", () => {
+          state.expanded.add(area.id);
+          redraw();
+        });
+      }
+    });
+  }
+
+  function results(view, query, open) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    let shown = 0;
-    host.querySelectorAll(".tile").forEach(tile => {
-      const match = words.every(word => tile.textContent.toLowerCase().includes(word));
-      tile.hidden = !match;
-      if (match) shown++;
-    });
-    host.querySelectorAll("ul.tiles").forEach(list => {
-      const visible = [...list.children].some(tile => !tile.hidden);
-      list.hidden = !visible;
-      list.previousElementSibling.hidden = !visible;
-      list.previousElementSibling.previousElementSibling.hidden = !visible;
-    });
-    empty.hidden = shown > 0;
+    const found = items.filter(item => words.every(word => `${item.title} ${item.symptom} ${item.trap}`.toLowerCase().includes(word)));
+    element("h2", view, "", `${found.length} result${found.length === 1 ? "" : "s"}`);
+    if (!found.length) return element("p", view, "empty", "Nothing matches. Try another word.");
+    const list = element("ul", view, "tiles");
+    found.forEach(item => tile(list, item, open));
   }
 
-  function components(host) {
+  function app(host) {
     const open = viewer();
     const bar = element("nav", host, "toolbar");
-    bar.setAttribute("aria-label", "Categories");
+    bar.setAttribute("aria-label", "Sections");
     const search = element("input", bar, "search");
     Object.assign(search, {type: "search", placeholder: "Search", ariaLabel: "Search components"});
-    SITE.areas.forEach(area => element("a", bar, "", area.title).href = `#${area.id}`);
-    element("a", bar, "", "Trade-offs").href = "#tradeoffs";
-    SITE.areas.forEach(area => {
-      const list = section(host, area.id, area.title, area.intro, "tiles");
-      SITE.topics.filter(topic => topic.area === area.id).forEach(topic => tile(list, topic, open));
+    const links = [["", "All"], ...KINDS.filter(kind => ofKind(kind).length).map(kind => [kind.id, kind.title])].map(([id, text]) => {
+      const link = element("a", bar, "", text);
+      link.href = `#${id}`;
+      return [id, link];
     });
-    const list = section(host, "tradeoffs", "Trade-offs", "Two good options, and how to choose.", "tiles");
-    SITE.tradeoffs.forEach(tradeoff => tile(list, tradeoff, open, "tradeoffs"));
-    const empty = element("p", host, "empty", "Nothing matches. Try another word.");
-    empty.hidden = true;
-    search.addEventListener("input", () => filter(host, search.value, empty));
+    const view = element("div", host, "view");
+
+    function draw() {
+      const route = location.hash.slice(1);
+      const kind = KINDS.find(candidate => candidate.id === route);
+      links.forEach(([id, link]) => link.toggleAttribute("aria-current", id === (kind ? kind.id : "")));
+      view.replaceChildren();
+      const query = search.value.trim();
+      if (query) results(view, query, open);
+      else if (kind) section(view, kind, open, draw);
+      else home(view);
+    }
+
+    window.addEventListener("hashchange", () => {
+      state.area = "";
+      state.level = 0;
+      window.scrollTo(0, 0);
+      draw();
+    });
+    search.addEventListener("input", draw);
+    draw();
   }
 
-  const host = document.querySelector("[data-view]");
-  components(host);
-  if (location.hash) document.querySelector(location.hash)?.scrollIntoView();
+  app(document.querySelector("[data-view]"));
 })();

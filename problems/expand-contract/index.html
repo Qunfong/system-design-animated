@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Expand and contract · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Expand and contract</h1>
+<p class="lead">A column has to be renamed while the old version of the code is still running.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a schema change and a code change cannot happen at the same instant, so one of them always runs against the wrong schema.</p>
+<p><strong>Technique, expand and contract:</strong> add the new shape next to the old one, write both, migrate the data, switch reads, and only then remove the old shape.</p>
+<p><strong>Price:</strong> several releases for one change, and two copies of the data that can drift.</p>
+</details>
+<details>
+<summary>Why it is needed</summary>
+<p>A rolling deploy, a canary or a rollback means two versions of the code use the same database for minutes or hours. A rename in one step breaks whichever version expects the other name.</p>
+<p>It also breaks your rollback: v1 cannot come back to a schema it does not understand.</p>
+</details>
+<details>
+<summary>How it works</summary>
+<pre><code>release 1 (expand):
+    add column full_name, nullable
+    write name and full_name
+    read name
+
+after v1 is gone:
+    backfill full_name from name, in batches
+
+release 2:
+    read full_name
+
+release 3 (contract):
+    stop writing name
+
+release 4:
+    drop column name</code></pre>
+<p>Every state is safe for the version before and the version after it. Teams often merge some steps. Each merge removes one safe stopping point.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Time:</strong> several releases, each with its own rollout and checks.</li>
+<li><strong>Dual write:</strong> while both columns exist, a writer that only knows the old one leaves the new one stale. Run the backfill after the last old writer is gone, and check that both columns match before switching reads.</li>
+<li><strong>Load:</strong> a backfill takes locks and generates replication traffic. Copy in small batches.</li>
+<li><strong>Contract is final:</strong> dropping a column cannot be rolled back, so wait until nothing uses it and keep a backup.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Skip it when you can stop the application during the change, or when the table is small and the change is additive only. Adding a nullable column needs just the expand step.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>A view or alias:</strong> expose the new name over the old column until the code has moved.</li>
+<li><strong>Online migration tools:</strong> copy a large table into a new shape in the background, then swap.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Why must the backfill wait until the last v1 instance is gone, and what do you do if you cannot wait?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

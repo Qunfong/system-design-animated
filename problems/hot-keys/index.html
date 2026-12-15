@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hot keys · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Hot keys</h1>
+<p class="lead">The data is sharded evenly, but one viral key sends most of the traffic to a single shard.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> sharding by key spreads keys, not traffic, so one very popular key can overload the one shard that owns it.</p>
+<p><strong>Fix, key splitting:</strong> spread a hot write key over several sub-keys with a random suffix, and add the parts up on read. Hot read keys use a local cache or read replicas.</p>
+<p><strong>Price:</strong> every read touches several shards, and you must know which keys are hot.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A hash function sends the same key to the same shard every time. That is what makes lookups cheap, and it also means one key cannot use more than one shard.</p>
+<p>Adding shards moves other keys around. The hot key still lands on exactly one of them, so the new capacity does not reach it.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>increment(key):
+    suffix = random(0, parts - 1)
+    shard_for(key + "#" + suffix).add(1)
+
+read_count(key):
+    total = 0
+    for suffix in 0 .. parts - 1:
+        total += shard_for(key + "#" + suffix).get()
+    return total</code></pre>
+<p>Splitting works for data that can be combined, such as counters and sets. For a key that is mostly read, keep a copy in a local cache with a short TTL, or add read replicas of the owning shard.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Read fan-out:</strong> a read costs N lookups and its latency is that of the slowest one.</li>
+<li><strong>Detection:</strong> you need per-key traffic metrics, or a list of hot keys kept by hand. Splitting every key wastes work.</li>
+<li><strong>Consistency:</strong> the parts are read at slightly different moments, so the sum is not an atomic snapshot. A cache is stale by its TTL.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Skip it when load is spread over many keys, when a single key needs strict ordering or a unique value, or when a bigger machine for that one shard is cheaper than the extra code.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Batch writes:</strong> combine many increments in memory and flush one write per interval.</li>
+<li><strong>Different shard key:</strong> choose a key with more distinct values, if the access pattern allows it.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Why does a cache in front of the shard fix a hot key that is read a lot, but not one that is written a lot?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>B-tree or LSM-tree · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">B-tree or LSM-tree</h1>
+<p class="lead">Ingest grows to thousands of rows per second and the disk drowns in random writes.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a B-tree updates pages in place, so a write-heavy load with random keys turns into random page reads and writes.</p>
+<p><strong>Fix, LSM-tree:</strong> append to a log and a sorted memtable, flush it as an immutable sorted file, and merge files in the background.</p>
+<p><strong>Price:</strong> a read may touch several files, and compaction rewrites data and competes with your queries for I/O.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A B-tree keeps one sorted structure on disk. An insert has to find its leaf page, change it and write it back, and a full page splits. When the tree is bigger than memory, a random key means a random page, so you can pay up to one random page write per row. A buffer pool may merge several changes to the same page into one write, so this is the worst case. The write-ahead log is sequential and is not counted in the picture. A split writes at least three pages: the old leaf, the new leaf and the parent.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>write(key, value):
+    append to log                  sequential
+    put into memtable (sorted)     in memory
+    if memtable is full:
+        write it as a sorted file  one sequential write
+read(key):
+    memtable, then files from newest to oldest
+    skip a file when its bloom filter says no
+compaction:
+    merge sorted files, keep the newest version, drop old ones</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Read amplification:</strong> a lookup may check several files. Bloom filters cut this for point lookups of keys that are not there, not for range scans.</li>
+<li><strong>Write amplification:</strong> compaction rewrites the same data several times over its life. A B-tree amplifies too, since it writes a whole page for a small row.</li>
+<li><strong>Spikes:</strong> a big compaction takes disk bandwidth and can raise p99 latency, so it needs throttling.</li>
+<li><strong>Space:</strong> old versions and delete markers stay until compaction reaches them.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Read-heavy workloads with range scans and few writes: a B-tree gives one predictable lookup path and no background merging.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Time-ordered or sequential keys:</strong> a B-tree then appends at the right edge and stays fast.</li>
+<li><strong>Bigger buffer pool:</strong> keeps more pages in RAM, until the data outgrows it.</li>
+<li><strong>Batch inserts:</strong> fewer log flushes, but the same random pages are touched.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>An LSM store gets slow reads on keys that do not exist. Which structure do you add, and why can it still say "maybe" for a key that is missing?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

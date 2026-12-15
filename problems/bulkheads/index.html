@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulkheads · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Bulkheads</h1>
+<p class="lead">One slow dependency holds every thread of a shared pool, and the healthy endpoints go down with it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> all calls share one thread pool, so one hanging dependency can use every thread.</p>
+<p><strong>Fix, bulkheads:</strong> give each dependency its own pool or concurrency limit, and reject calls once it is full.</p>
+<p><strong>Price:</strong> idle capacity in the pools that are not busy, and sizes you must tune.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A thread is blocked for as long as its call lasts. By Little's law, busy threads = call rate x call duration. At 20 report calls per second and a 30 s timeout, you need 600 threads just to wait.</p>
+<p>A timeout caps one call. It does not cap how many calls are waiting at the same time, and the shared pool runs out first.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>pools = {
+    reports: limit 4,
+    catalog: limit 6
+}
+
+call(dependency, request):
+    if not pools[dependency].try_acquire():
+        return fallback or error at once
+
+    try:
+        return dependency.call(request, timeout)
+    finally:
+        pools[dependency].release()</code></pre>
+<p>The limit can be a separate thread pool (isolates blocking calls, adds hand-off cost) or a semaphore (cheap, but the caller thread still waits for the call).</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Idle capacity:</strong> threads reserved for one dependency cannot help another, even when they are free.</li>
+<li><strong>Sizing:</strong> size each pool from rate x latency under load. Too small rejects healthy traffic, too large lets the outage spread again.</li>
+<li><strong>A rejected call needs an answer:</strong> a fallback, a cached value or an honest error.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Skip it when a service has one dependency, or when calls are non-blocking and cheap, so a slow dependency holds no thread. Then limit concurrency or queue depth instead.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Circuit breaker:</strong> stops calls to a dependency that is clearly failing. A bulkhead limits the damage while the breaker is still counting.</li>
+<li><strong>Separate deployments:</strong> the strongest bulkhead is a separate process or cluster for the risky endpoint.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The reports timeout is 2 s instead of 30 s, and traffic doubles. Can the shared pool still run out? Which number tells you?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

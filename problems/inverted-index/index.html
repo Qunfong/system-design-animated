@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inverted index · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Inverted index</h1>
+<p class="lead">A text search with LIKE '%word%' reads every row of the table.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a B-tree is sorted by the start of a value, so a search for a word inside a text has to read every row.</p>
+<p><strong>Fix, inverted index:</strong> at write time, split each text into terms and store, per term, a sorted list of the documents that contain it.</p>
+<p><strong>Price:</strong> the index trails the data, the analyzer is a choice that is costly to change, and updates are expensive.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A B-tree finds values by their first characters. With a leading wildcard there is no first character to follow, so the engine falls back to a scan and tests the pattern on every row. The cost grows with the table, not with the number of matches.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>index(doc):
+    for term in analyze(doc.text):
+        postings[term].add(doc.id)       kept sorted
+search(a AND b):
+    walk postings[a] and postings[b] together
+    equal ids: keep. else advance the smaller one
+search(a OR b):
+    merge both lists</code></pre>
+<p>The same analyzer must run on the query text, or the terms will not match. Which steps an analyzer has is a configuration choice: lowercasing and splitting are common, while stop word removal and stemming are often switched on per language or field. The picture shows one example analyzer.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Lag:</strong> search engines make new documents visible after a refresh, often every second by default, and configurable. Read your own writes from the database, not from the index.</li>
+<li><strong>Analysis choices:</strong> stemming, stop words and languages decide what matches. Changing them means reindexing every document.</li>
+<li><strong>Updates:</strong> engines like Lucene write immutable segments, so an update is a delete marker plus a new document, cleaned up when segments merge.</li>
+<li><strong>Size:</strong> an index with positions and stored fields can approach the size of the text.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Exact lookups and prefix matches on one column: a normal B-tree index does this with less to run and no lag (prefix matches need a suitable collation or operator class in some databases). Most databases also have a built-in full-text index, which is enough before you add a separate search cluster.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Trigram index:</strong> indexes every three-letter piece, so LIKE '%word%' can use an index.</li>
+<li><strong>Built-in full-text search:</strong> same idea inside the database, one system fewer to run.</li>
+<li><strong>Change data capture:</strong> keeps a separate search index in step with the database.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Users search for "refunded" and your index holds "refund". What has to be true for the query to match?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

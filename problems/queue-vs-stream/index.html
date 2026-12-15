@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queue or stream · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Queue or stream</h1>
+<p class="lead">A new consumer joins a day late, and the messages it needs are already gone.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a task queue deletes a message once a consumer acks it, so a consumer that joins later cannot read the past.</p>
+<p><strong>Fix, a log:</strong> the broker appends messages to a log and keeps them for a retention period. Each consumer has its own offset and can replay from any point inside the retention.</p>
+<p><strong>Price:</strong> storage, a retention limit, consumers that must be idempotent, and order only inside one partition.</p>
+</details>
+<details>
+<summary>Why they differ</summary>
+<p>A queue models work: each message is a job for exactly one of the competing consumers. The ack says the job is done, and the broker deletes the message. If the ack does not arrive, the message comes back after a timeout for another try, so delivery is at least once.</p>
+<p>A log models facts: events are appended in order and reading never removes them. The broker only stores each consumer's position, the offset. Many consumers read the same events independently and at their own speed.</p>
+</details>
+<details>
+<summary>How it works</summary>
+<pre><code>queue:  msg = receive()       the message is hidden from others
+        work(msg)
+        ack(msg)              the message is deleted
+
+log:    batch = read(from offset 6)
+        work(batch)
+        commit(offset 12)     only your own position moves</code></pre>
+<p>To reprocess after a bug, a log consumer sets its offset back and reads again. A queue has nothing left to read.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Storage:</strong> the log keeps everything until the retention by time or size removes it.</li>
+<li><strong>Lag:</strong> a consumer behind the retention loses the messages in between.</li>
+<li><strong>Replays:</strong> the same offset can be read twice, so handlers must be idempotent.</li>
+<li><strong>Order:</strong> guaranteed only inside one partition. Pick the partition key with care.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Independent jobs that need a retry per message, a delay, a priority or a dead-letter queue are a better fit for a queue. A log has no per-message state, and one poison message blocks its partition until the consumer deals with it.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Queue per subscriber:</strong> publish once and let the broker copy each message into one queue per consumer. New subscribers still see only new messages.</li>
+<li><strong>Archive the events:</strong> write them to object storage, to replay beyond the retention.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The retention is 24 hours and consumer C was down for 30 hours. What happens when it restarts?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

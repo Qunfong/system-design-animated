@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partitioned log · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Partitioned log (Kafka)</h1>
+<p class="lead">One consumer cannot keep up, and a second team wants the same events. A queue gives each message to one reader, then forgets it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one consumer falls behind, and new readers cannot see what was already read.</p>
+<p><strong>Fix, a partitioned log:</strong> records are appended to partitions and kept. Each reader tracks an offset, and a consumer group gives each partition to one consumer.</p>
+<p><strong>Price:</strong> order exists only inside a partition, a rebalance pauses reading, one hot key overloads one partition, and retention limits how far back you can go.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A classic queue removes a message once it is acknowledged, so the queue is the only place that knows what was read. A log is different: a record is appended at the end of a partition and gets the next offset. Reading deletes nothing. The progress of a reader is just a number per partition, the offset of the next record it will read. Records go away only by retention, after a time or when the log gets too big. The partition is also the unit of parallelism: inside a consumer group at most one consumer reads a partition at a time, which is what keeps the order of that partition. The numbers in the picture are examples.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>produce(topic, key, value):
+    partition = hash(key) mod partitionCount
+    offset = append(partition, record)
+    return offset
+
+consume(group):
+    partitions = coordinator.assign(group, members)
+    for each assigned partition:
+        start = committedOffset(group, partition)
+        records = fetch(partition, start)
+        process(records)
+        commit(group, partition, lastOffset + 1)</code></pre>
+<p>Committing after processing gives at-least-once delivery: after a crash the last batch is read again, so processing must be idempotent. A new group has no committed offset. Its reset policy decides where it starts: the default is the end of the log, so set it to earliest to replay from the beginning.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Order:</strong> only within one partition. Events that depend on each other need the same key.</li>
+<li><strong>Rebalance:</strong> when a consumer joins or leaves, partitions are reassigned. With eager rebalancing the whole group pauses. Cooperative rebalancing moves only the affected partitions.</li>
+<li><strong>Hot partition:</strong> one key with most of the traffic fills one partition. Consumers beyond the partition count stay idle.</li>
+<li><strong>Retention:</strong> a consumer that is behind for longer than the retention loses records.</li>
+<li><strong>Partition count:</strong> raising it changes the result of hash mod count, so a key can move to another partition and its order breaks across the change.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A few messages a minute and one worker: a plain queue is simpler. If you need per-message retry, delay or priority, a classic queue gives that directly. A log has none of it built in.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Competing consumers on a queue:</strong> easy scaling, but no replay and no shared history.</li>
+<li><strong>Salting a hot key:</strong> add a random suffix to spread it over partitions. You lose order for that key.</li>
+<li><strong>Several topics:</strong> split heavy traffic from light traffic so one cannot starve the other.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A consumer group has 6 consumers and the topic has 4 partitions. How many consumers read? You need 12 consumers and per-customer order. What do you change, and what happens to keys when you do?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

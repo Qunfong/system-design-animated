@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dead-letter queue · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Dead-letter queue</h1>
+<p class="lead">One message can never be processed. It is redelivered again and again, and in an ordered queue it holds up the messages behind it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a poison message fails on every attempt, so it is redelivered again and again and wastes the consumer.</p>
+<p><strong>Fix, dead-letter queue:</strong> after N failed attempts move the message, with its error, to a separate queue, alert, and replay it after the fix.</p>
+<p><strong>Price:</strong> a queue someone must watch, and a replay that can change the order.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A broker cannot tell a bad message from a temporary failure. An unacknowledged message is delivered again, so a message that always fails comes back until something stops it.</p>
+<p>In an ordered queue, such as one partition or one message group, the consumer cannot skip it, so everything behind it waits. In an unordered queue the other messages pass, but the retries still use capacity.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>handle(message):
+    try:
+        process(message)
+        acknowledge(message)
+    catch error:
+        if message.attempts is below 3:
+            retry later with backoff
+        else:
+            send message and error to dlq
+            acknowledge(message)
+            alert if dlq depth is above 0
+
+replay(message from dlq):
+    after the fix, send it to the main queue
+    process() must be safe to repeat</code></pre>
+<p>Some brokers count attempts and move the message for you. Whether the error text travels with it depends on the broker, so otherwise the consumer or a retry layer adds it.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Someone must read it:</strong> an unwatched DLQ only moves the loss out of sight, and its retention can delete the messages.</li>
+<li><strong>Ordering:</strong> a replayed message is handled after the ones that followed it. If order matters, the consumer must tolerate it.</li>
+<li><strong>Duplicates:</strong> delivery is at least once, so processing must be idempotent.</li>
+<li><strong>Wrong attempt count:</strong> a short outage with a low N sends healthy messages to the DLQ.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Skip it when a failed message can be dropped without harm, or when the consumer rejects bad input before it reaches the queue. Do not use it to hide a bug that fails every message.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Retry with backoff:</strong> handles temporary errors before the DLQ is involved.</li>
+<li><strong>Schema validation at the producer:</strong> bad messages never enter the queue.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A downstream outage fails every message for ten minutes. What happens to your DLQ with N = 3 and a 1 s backoff, and how would you avoid it?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

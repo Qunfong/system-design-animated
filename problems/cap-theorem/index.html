@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAP theorem · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">CAP theorem</h1>
+<p class="lead">The link between two datacenters breaks, both replicas keep running, and a client asks for a balance.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> when the network splits a replicated store, a replica that cannot reach the others must either refuse to answer or answer with data that may be old.</p>
+<p><strong>Fix, choose on purpose:</strong> decide per operation whether it refuses (consistency) or answers and merges later (availability).</p>
+<p><strong>Price:</strong> errors for some clients while the split lasts, or stale reads and conflicting writes to resolve afterwards.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>"Pick two of three" is a common but misleading summary. Partitions are not something you choose: networks, zones and deploys split. So the theorem says that during a partition you get consistency or availability, not both. When there is no partition, a system can offer both.</p>
+<p>The terms are narrow. Consistency here means linearizability: every read sees the latest completed write. Availability means every non-failed node returns a real answer, not an error or a timeout.</p>
+<p>The hard part is that a node cannot tell a crashed peer from a cut link. Both look like silence. Waiting does not help, because the answer may never come.</p>
+<p>Even without a split, a replica that waits for its peers before answering is slower. That second trade, latency against consistency, is what PACELC adds.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>read at node B, peers unreachable:
+  CP:  if B is not in a majority -> return error, client retries
+       a majority side, if there is one, keeps reading and writing
+  AP:  return the local value, accept the write, record it
+       after the heal: merge (version vectors, CRDT, business rule)</code></pre>
+<p>The picture has only two replicas, so neither side is a majority and a strict CP system refuses on both. With three or more replicas, the larger side keeps serving.</p>
+<p>Pick per operation. A payment check can be CP while "recently viewed" is AP in the same product.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>CP:</strong> clients on the minority side get errors, and they need retries with backoff.</li>
+<li><strong>AP:</strong> stale reads, and writes on both sides that conflict. Last-write-wins silently drops one of them.</li>
+<li><strong>Design work:</strong> a merge rule per data type, decided before the first incident.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the data lives in one node or one region with a single writer, there is nothing to split and the question does not arise. For a single database with a replica used only for backup, plan failover instead of reasoning about CAP.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Quorum reads and writes:</strong> with N replicas, W + R &gt; N makes a read overlap the latest write, and a minority side cannot reach a quorum.</li>
+<li><strong>CRDTs:</strong> data types that merge without conflicts, such as counters and sets.</li>
+<li><strong>One writer per key:</strong> route all writes of a key to one region and let others read copies.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A 5-node cluster splits into 3 and 2. In a system that chooses consistency, which side accepts writes, and what do clients connected to the other side see?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

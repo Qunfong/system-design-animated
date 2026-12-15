@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scale up or out · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Scale up or out</h1>
+<p class="lead">You add a second instance, and users are suddenly logged out at random.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one bigger machine hits a ceiling and is one failure away from an outage, but a second instance breaks everything that lives in the memory of the first.</p>
+<p><strong>Fix, stateless instances:</strong> keep the session in a shared store, so any instance can serve any request, and add instances behind a load balancer.</p>
+<p><strong>Price:</strong> a new dependency that must be highly available, and one more network call per request.</p>
+</details>
+<details>
+<summary>Up and out</summary>
+<p><strong>Scale up</strong> means more CPU and RAM in one machine. It needs no code change, but there is a largest machine, resizing usually means a restart, and one crash takes everything with it.</p>
+<p><strong>Scale out</strong> means more machines behind a load balancer. There is no hard ceiling and one failure costs a fraction of the capacity, but state that lives in the memory of one instance is invisible to the others.</p>
+</details>
+<details>
+<summary>Why the session breaks</summary>
+<p>With round robin over N instances, a follow-up request lands on the instance that holds the session with probability 1/N. It misses with probability (N-1)/N: 50% with 2 instances, 75% with 4.</p>
+<p>The same happens to anything else kept in memory: uploads on local disk, in-process caches, scheduled jobs that run once per instance.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>login:     id = random()
+           store.set(id, user, ttl 30 min)
+           set cookie id
+
+request:   user = store.get(cookie.id)
+           if user is missing: respond 401</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Dependency:</strong> if the store is down, every request that needs a session fails. Replicate it.</li>
+<li><strong>Latency:</strong> one more network call per request.</li>
+<li><strong>Discipline:</strong> every new feature must keep its state out of the instance.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A database is hard to scale out because its state is the point. Scale it up first, then add read replicas, and shard only when you must. A small internal service with one instance and no availability target can also stay as it is.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Sticky sessions:</strong> the load balancer sends a user to the same instance. No code change, but load gets uneven, and a crash or a deploy logs those users out.</li>
+<li><strong>Signed token:</strong> the session lives in the client and each instance verifies the signature. No store, but a token is hard to revoke before it expires.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You run 4 instances with round robin and sessions in memory. What share of the follow-up requests lands on an instance that does not know the session?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

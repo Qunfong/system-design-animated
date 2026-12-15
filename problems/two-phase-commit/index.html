@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-phase commit · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Two-phase commit</h1>
+<p class="lead">One transaction spans two databases, and a crash in the middle leaves one committed and the other not.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> two databases commit independently, so a crash between the commits leaves the data inconsistent.</p>
+<p><strong>Fix, two-phase commit:</strong> first every participant prepares and votes, then the coordinator decides and all of them commit or all roll back.</p>
+<p><strong>Price:</strong> locks held across both phases, extra latency, and blocking if the coordinator dies after the votes.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A commit is local to one database. Nothing makes two commits on two machines happen together, and a crash can fall between them.</p>
+<p>Committing first and fixing later does not work: after the first commit the change is already visible and the database cannot take it back.</p>
+<p>The crash step in the animation has no prepare and no durable coordinator log, which is why the 50 is lost. With a decision log, a restarted coordinator can finish the job it logged.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>coordinator(transaction):
+    for each participant:
+        vote = participant.prepare()
+    if every vote is yes:
+        log "commit" durably
+        for each participant: commit()
+    else:
+        log "abort" durably
+        for each participant: rollback()
+
+participant.prepare():
+    write changes and a prepared record to its log
+    keep the locks
+    vote yes, or no if it cannot promise</code></pre>
+<p>After a yes, a participant has promised it can commit. It may no longer abort on its own, and it does not know the outcome until the coordinator tells it.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Blocking:</strong> if the coordinator crashes after the votes, prepared participants hold their locks until it recovers and tells them the outcome.</li>
+<li><strong>Latency:</strong> two network round trips plus durable log writes on every participant and on the coordinator.</li>
+<li><strong>Availability:</strong> every participant must be up for the transaction to succeed, and each one adds a way to fail.</li>
+<li><strong>Support:</strong> participants need a prepare step, such as the XA standard, which many relational databases and some message brokers support. Many stores and external APIs have none.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Skip it across services you do not control, over slow or unreliable networks, or in high-throughput paths where holding locks is too expensive. A single database transaction is simpler and safer if the data can live together.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Saga:</strong> commit locally in each service and undo finished steps with compensating actions. No locks across services, but others see the half-finished state.</li>
+<li><strong>Outbox:</strong> change one database and publish the event from the same transaction.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Why can a prepared participant not simply time out and roll back after a while? What could go wrong if it did?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP/1.1, HTTP/2 and HTTP/3 · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">HTTP/1.1, HTTP/2 and HTTP/3</h1>
+<p class="lead">One slow response, or one lost packet, can hold back every other file on the page.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> files share a connection, so one slow response or one lost packet delays the rest. Which one depends on the protocol.</p>
+<p><strong>Fix, HTTP/3:</strong> it runs on QUIC over UDP, where every stream has its own ordering, so loss delays only the streams that had frames in the lost packet.</p>
+<p><strong>Price:</strong> some networks block UDP, QUIC costs more CPU, and you keep HTTP/2 over TCP as a fallback.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>HTTP/1.1 answers in order on one connection. In practice a request waits until the previous response is complete, so browsers open several connections per host, commonly up to 6. HTTP/2 fixes the queue: many streams share one TCP connection, cut into frames that interleave. But TCP knows nothing about streams. It delivers one ordered byte stream, so after a lost segment it holds back every later byte until the retransmission arrives, at least one round trip later. On a lossy mobile network one HTTP/2 connection can feel worse than six HTTP/1.1 connections, because loss on one of those six only stops that one. The numbers in the picture, such as 900 ms, are examples.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>HTTP/2 over TCP:
+    one connection, many streams
+    frames of different streams are interleaved
+    TCP delivers bytes in order:
+        a lost segment blocks all streams behind it
+
+HTTP/3 over QUIC (UDP):
+    one connection, TLS 1.3 built in
+    every stream has its own offsets and order
+    a lost packet only blocks streams that had data in it
+
+client:
+    learn from Alt-Svc or a DNS HTTPS record that the server speaks h3
+    try QUIC
+    if UDP does not get through, use HTTP/2 over TCP</code></pre>
+<p>A QUIC packet can carry frames of several streams. If it is lost, each of those streams waits. The others do not.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Blocked UDP:</strong> some corporate networks and firewalls drop or throttle UDP on port 443, so you run both stacks.</li>
+<li><strong>CPU:</strong> QUIC encrypts every packet and is often implemented outside the kernel. TCP gets kernel and hardware offloads, so QUIC usually needs more CPU per byte.</li>
+<li><strong>Operations:</strong> load balancers, firewalls and tracing tools must understand QUIC. Packet captures are encrypted.</li>
+<li><strong>0-RTT:</strong> resumed connections can send data early, but an attacker can replay it, so allow only safe, idempotent requests in it.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Traffic inside one data center with almost no packet loss gains little: HTTP/2 or gRPC over TCP is enough. Also skip it when your edge or load balancer cannot handle UDP well.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>More connections on HTTP/1.1:</strong> spreading files over several hostnames opens more connections, each with its own handshakes.</li>
+<li><strong>Bundling:</strong> fewer, larger files mean less waiting, but a small change invalidates a big cached file.</li>
+<li><strong>Better congestion control:</strong> an algorithm such as BBR helps throughput on lossy links, but it does not remove head-of-line blocking.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Users on mobile networks with about 2% packet loss report slow pages on your HTTP/2 site, although bandwidth is fine. Why can this be worse than HTTP/1.1 with six connections, and what changes with HTTP/3?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

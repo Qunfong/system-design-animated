@@ -7,6 +7,14 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 - Open the live version for the explanation, the Risk list and the step controls.
 
 
+## Fundamentals
+
+| Preview | Use it for |
+|---|---|
+| [<img src="../problems/latency-numbers/still.png" width="240" alt="">](problems/latency-numbers.gif) | **Latency numbers**<br>Review claim: "it is just one more call"<br>[GIF](problems/latency-numbers.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/latency-numbers/index.html) |
+| [<img src="../problems/availability-nines/still.png" width="240" alt="">](problems/availability-nines.gif) | **Availability and nines**<br>Customer wants 99.99% instead of 99.9%<br>[GIF](problems/availability-nines.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/availability-nines/index.html) |
+| [<img src="../problems/latency-vs-throughput/still.png" width="240" alt="">](problems/latency-vs-throughput.gif) | **Latency vs throughput**<br>Requests still take 100 ms, yet users wait seconds<br>[GIF](problems/latency-vs-throughput.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/latency-vs-throughput/index.html) |
+
 ## Networking
 
 | Preview | Use it for |
@@ -15,6 +23,7 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 | [<img src="../problems/reverse-proxy/still.png" width="240" alt="">](problems/reverse-proxy.gif) | **Reverse proxy**<br>Slow clients keep your app workers busy<br>[GIF](problems/reverse-proxy.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/reverse-proxy/index.html) |
 | [<img src="../problems/tcp-vs-udp/still.png" width="240" alt="">](problems/tcp-vs-udp.gif) | **TCP vs UDP**<br>One lost packet freezes the voice call for a moment<br>[GIF](problems/tcp-vs-udp.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/tcp-vs-udp/index.html) |
 | [<img src="../problems/tls-handshake/still.png" width="240" alt="">](problems/tls-handshake.gif) | **TLS handshake**<br>Fast server, but 320 ms before the first response<br>[GIF](problems/tls-handshake.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/tls-handshake/index.html) |
+| [<img src="../problems/http2-http3/still.png" width="240" alt="">](problems/http2-http3.gif) | **HTTP/1.1, HTTP/2 and HTTP/3**<br>One lost packet stalls every file on the page<br>[GIF](problems/http2-http3.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/http2-http3/index.html) |
 
 ## CDN
 
@@ -40,6 +49,8 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 | [<img src="../problems/api-versioning/still.png" width="240" alt="">](problems/api-versioning.gif) | **API versioning**<br>A changed response field breaks the old app<br>[GIF](problems/api-versioning.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/api-versioning/index.html) |
 | [<img src="../problems/token-auth/still.png" width="240" alt="">](problems/token-auth.gif) | **Sessions or signed tokens**<br>A banned user's signed token still gets 200<br>[GIF](problems/token-auth.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/token-auth/index.html) |
 | [<img src="../problems/graphql/still.png" width="240" alt="">](problems/graphql.gif) | **GraphQL**<br>One mobile screen needs five requests<br>[GIF](problems/graphql.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/graphql/index.html) |
+| [<img src="../problems/http-semantics/still.png" width="240" alt="">](problems/http-semantics.gif) | **HTTP semantics**<br>The app re-downloads a 180 KB catalog on every call<br>[GIF](problems/http-semantics.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/http-semantics/index.html) |
+| [<img src="../problems/oauth2/still.png" width="240" alt="">](problems/oauth2.gif) | **OAuth 2.0: authorization code with PKCE**<br>An app needs your calendar, not your password<br>[GIF](problems/oauth2.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/oauth2/index.html) |
 
 ## Services
 
@@ -50,6 +61,8 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 | [<img src="../problems/idempotency/still.png" width="240" alt="">](problems/idempotency.gif) | **Idempotency**<br>A client retried and the customer paid twice<br>[GIF](problems/idempotency.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/idempotency/index.html) |
 | [<img src="../problems/circuit-breaker/still.png" width="240" alt="">](problems/circuit-breaker.gif) | **Circuit breaker**<br>A broken service drags down its callers<br>[GIF](problems/circuit-breaker.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/circuit-breaker/index.html) |
 | [<img src="../problems/saga/still.png" width="240" alt="">](problems/saga.gif) | **Saga**<br>One business action spans several services<br>[GIF](problems/saga.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/saga/index.html) |
+| [<img src="../problems/scale-up-or-out/still.png" width="240" alt="">](problems/scale-up-or-out.gif) | **Scale up or out**<br>A second instance logs users out at random<br>[GIF](problems/scale-up-or-out.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/scale-up-or-out/index.html) |
+| [<img src="../problems/bulkheads/still.png" width="240" alt="">](problems/bulkheads.gif) | **Bulkheads**<br>One slow dependency uses every thread of a shared pool<br>[GIF](problems/bulkheads.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/bulkheads/index.html) |
 
 ## Distributed
 
@@ -59,6 +72,9 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 | [<img src="../problems/consensus/still.png" width="240" alt="">](problems/consensus.gif) | **Consensus**<br>A confirmed write is gone after the leader crashes<br>[GIF](problems/consensus.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/consensus/index.html) |
 | [<img src="../problems/distributed-locks/still.png" width="240" alt="">](problems/distributed-locks.gif) | **Distributed locks**<br>Two workers overwrite each other's update<br>[GIF](problems/distributed-locks.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/distributed-locks/index.html) |
 | [<img src="../problems/service-discovery/still.png" width="240" alt="">](problems/service-discovery.gif) | **Service discovery**<br>A deploy moves a service and callers miss it<br>[GIF](problems/service-discovery.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/service-discovery/index.html) |
+| [<img src="../problems/cap-theorem/still.png" width="240" alt="">](problems/cap-theorem.gif) | **CAP theorem**<br>The link between two datacenters breaks mid-traffic<br>[GIF](problems/cap-theorem.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/cap-theorem/index.html) |
+| [<img src="../problems/quorum/still.png" width="240" alt="">](problems/quorum.gif) | **Quorum reads and writes**<br>One node is down and a read returns an old value<br>[GIF](problems/quorum.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/quorum/index.html) |
+| [<img src="../problems/two-phase-commit/still.png" width="240" alt="">](problems/two-phase-commit.gif) | **Two-phase commit**<br>A crash between two database commits leaves them inconsistent<br>[GIF](problems/two-phase-commit.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/two-phase-commit/index.html) |
 
 ## Cache
 
@@ -81,6 +97,11 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 | [<img src="../problems/transactions/still.png" width="240" alt="">](problems/transactions.gif) | **Transactions and isolation**<br>Two people bought the last item<br>[GIF](problems/transactions.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/transactions/index.html) |
 | [<img src="../problems/replication/still.png" width="240" alt="">](problems/replication.gif) | **Replication lag**<br>Users do not see what they just saved<br>[GIF](problems/replication.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/replication/index.html) |
 | [<img src="../problems/sharding/still.png" width="240" alt="">](problems/sharding.gif) | **Sharding and hot keys**<br>One shard is on fire, the others are idle<br>[GIF](problems/sharding.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/sharding/index.html) |
+| [<img src="../problems/btree-vs-lsm/still.png" width="240" alt="">](problems/btree-vs-lsm.gif) | **B-tree or LSM-tree**<br>Ingest hits thousands of rows/s and the disk drowns<br>[GIF](problems/btree-vs-lsm.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/btree-vs-lsm/index.html) |
+| [<img src="../problems/inverted-index/still.png" width="240" alt="">](problems/inverted-index.gif) | **Inverted index**<br>LIKE '%word%' reads every row of the table<br>[GIF](problems/inverted-index.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/inverted-index/index.html) |
+| [<img src="../problems/geohash/still.png" width="240" alt="">](problems/geohash.gif) | **Geohash**<br>"Restaurants near me" reads the whole table<br>[GIF](problems/geohash.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/geohash/index.html) |
+| [<img src="../problems/unique-ids/still.png" width="240" alt="">](problems/unique-ids.gif) | **Unique ids**<br>A second writer gives two rows the same id<br>[GIF](problems/unique-ids.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/unique-ids/index.html) |
+| [<img src="../problems/hot-keys/still.png" width="240" alt="">](problems/hot-keys.gif) | **Hot keys**<br>One viral key overloads the one shard that owns it<br>[GIF](problems/hot-keys.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/hot-keys/index.html) |
 
 ## Messaging
 
@@ -92,6 +113,9 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 | [<img src="../problems/backpressure/still.png" width="240" alt="">](problems/backpressure.gif) | **Backpressure and load shedding**<br>Work arrives faster than you can handle it<br>[GIF](problems/backpressure.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/backpressure/index.html) |
 | [<img src="../problems/delivery-guarantees/still.png" width="240" alt="">](problems/delivery-guarantees.gif) | **Queues and delivery guarantees**<br>One bad message blocks the queue<br>[GIF](problems/delivery-guarantees.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/delivery-guarantees/index.html) |
 | [<img src="../problems/outbox/still.png" width="240" alt="">](problems/outbox.gif) | **Transactional outbox**<br>The row is saved but the event is lost<br>[GIF](problems/outbox.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/outbox/index.html) |
+| [<img src="../problems/queue-vs-stream/still.png" width="240" alt="">](problems/queue-vs-stream.gif) | **Queue or stream**<br>A consumer joins a day late and the messages are gone<br>[GIF](problems/queue-vs-stream.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/queue-vs-stream/index.html) |
+| [<img src="../problems/kafka-log/still.png" width="240" alt="">](problems/kafka-log.gif) | **Partitioned log (Kafka)**<br>One consumer falls behind and new readers see nothing<br>[GIF](problems/kafka-log.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/kafka-log/index.html) |
+| [<img src="../problems/dead-letter-queue/still.png" width="240" alt="">](problems/dead-letter-queue.gif) | **Dead-letter queue**<br>A poison message is redelivered forever and blocks the queue<br>[GIF](problems/dead-letter-queue.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/dead-letter-queue/index.html) |
 
 ## Operations
 
@@ -101,6 +125,8 @@ Each file is a looping GIF of one animated diagram, for use outside the site: a 
 | [<img src="../problems/health-checks/still.png" width="240" alt="">](problems/health-checks.gif) | **Health checks**<br>A hung instance fails half of all requests<br>[GIF](problems/health-checks.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/health-checks/index.html) |
 | [<img src="../problems/observability/still.png" width="240" alt="">](problems/observability.gif) | **Observability and SLOs**<br>Nobody can say if it is healthy<br>[GIF](problems/observability.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/observability/index.html) |
 | [<img src="../problems/safe-releases/still.png" width="240" alt="">](problems/safe-releases.gif) | **Canary releases**<br>Try a new version on a few users first<br>[GIF](problems/safe-releases.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/safe-releases/index.html) |
+| [<img src="../problems/tail-latency/still.png" width="240" alt="">](problems/tail-latency.gif) | **Tail latency**<br>p50 is 30 ms but users say pages are slow<br>[GIF](problems/tail-latency.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/tail-latency/index.html) |
+| [<img src="../problems/expand-contract/still.png" width="240" alt="">](problems/expand-contract.gif) | **Expand and contract**<br>A column rename breaks the old version still running<br>[GIF](problems/expand-contract.gif) · [Live page](https://qunfong.github.io/system-design-animated/problems/expand-contract/index.html) |
 
 ## Trade-offs
 

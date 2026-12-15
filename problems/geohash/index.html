@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Geohash · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Geohash</h1>
+<p class="lead">"Restaurants near me" with lat and lon columns reads the whole table.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> nearness is two-dimensional, and a normal index sorts by one value, so it cannot answer "close to this point" with a range.</p>
+<p><strong>Fix, geohash:</strong> interleave the bits of lat and lon into one string, so places in the same cell share a prefix and a prefix range scan finds them.</p>
+<p><strong>Price:</strong> a cell border splits close neighbours into different prefixes, so you query the cell and its 8 neighbours and then filter by distance.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An index on lat returns a band around the whole globe, an index on lon a band from pole to pole. The database can intersect them, but each band is far larger than the circle you want. You need one sort order in which close points stay close.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>store:   geohash = encode(lat, lon, precision 6)
+         index on geohash
+query:   cells = [cell] + neighbours(cell)
+         candidates = union of: geohash starts with c
+         result = candidates where distance(me, p) &lt;= radius</code></pre>
+<p>Each character is 5 bits, taken alternately from lon and lat. Each added character makes the cell 32 times smaller in area. Choose the precision so that a cell is about as big as your search radius. Cell sizes in the picture are the maximum, at the equator; a cell is narrower in the east-west direction the closer it is to a pole.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Border effect:</strong> two points 30 m apart can have different prefixes, and the neighbour cell may differ from yours already in the first characters. One cell is never enough: query the cell and its 8 neighbours, 9 in total. At the poles there are fewer neighbours.</li>
+<li><strong>Cell shape:</strong> cells are rectangles that get narrower away from the equator. Filter by real distance.</li>
+<li><strong>Edges of the map:</strong> the poles and the 180th meridian need special handling for neighbours.</li>
+<li><strong>Fixed precision:</strong> uneven density means a cell in a city holds far more rows than one in a field.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If your database has a spatial index (R-tree or GiST-based), use it: it handles distance queries, polygons and density directly. Geohash helps when you only have a sorted key-value store, or want to shard by area.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Spatial index in the database:</strong> an R-tree style index on the point column.</li>
+<li><strong>Quadtree or S2 and H3 cells:</strong> the same idea with other cell shapes and better neighbour rules.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Users search within 500 m and you index at 5 characters, about 5 km per cell. What do you read, and what would you change?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

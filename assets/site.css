@@ -97,3 +97,26 @@ details pre{background:var(--bg)}
 @media (max-width:520px){.diagram-controls{flex-wrap:wrap;gap:6px;padding:8px}.diagram-controls button{padding:6px 10px;font-size:.8rem;white-space:nowrap}}
 .tile .trap{display:block;margin-top:4px;color:var(--sun);font-size:.9rem;line-height:1.4}
 .tile strong::after{content:"Watch";float:right;padding:1px 12px;border-radius:99px;background:var(--sun);color:#141a3a;font-size:.85rem}
+.toolbar a[aria-current]{background:var(--sun);border-color:var(--sun);color:#141a3a}
+.level{position:absolute;left:8px;bottom:8px;display:flex;gap:3px;padding:4px 7px;border-radius:99px;background:#141a3acc}
+.level i{width:7px;height:7px;border-radius:50%;border:1px solid var(--sun)}
+.level i.on{background:var(--sun)}
+.legend{margin:40px 0 0;color:var(--muted);font-size:.95rem}
+.legend .level{position:static;display:inline-flex;vertical-align:middle;margin-left:10px}
+.doors{list-style:none;margin:32px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px 20px}
+.door a{display:block;text-decoration:none;border-radius:14px}
+.door a:hover .shot,.door a:focus-visible .shot{transform:translateY(-4px)}
+.door a:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.door strong{display:block;margin-top:12px;font-size:1.3rem}
+.door .symptom{display:block;color:var(--muted);line-height:1.4}
+.door .count{display:block;margin-top:6px;color:var(--sun);font-size:.9rem}
+.gallery h3{font-size:1.15rem;margin:36px 0 0}
+.filters{display:flex;flex-direction:column;gap:8px;margin:0 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button,.more{font:inherit;font-size:.9rem;padding:5px 13px;border:1px solid #39427a;border-radius:99px;background:none;color:var(--ink);cursor:pointer}
+.chips button:hover,.more:hover{border-color:var(--sun);color:var(--sun)}
+.chips button.on{background:var(--sun);border-color:var(--sun);color:#141a3a}
+.chips button:focus-visible,.more:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.more{margin-top:16px}
+.tile.dim a{opacity:.35}
+.tile.dim a:hover,.tile.dim a:focus-visible{opacity:1}

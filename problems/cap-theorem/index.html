@@ -28,6 +28,13 @@
 <summary>Why it happens</summary>
 <p>"Pick two of three" is a common but misleading summary. Partitions are not something you choose: networks, zones and deploys split. So the theorem says that during a partition you get consistency or availability, not both. When there is no partition, a system can offer both.</p>
 <p>The terms are narrow. Consistency here means linearizability: every read sees the latest completed write. Availability means every non-failed node returns a real answer, not an error or a timeout.</p>
+<div class="compare" tabindex="0" role="region" aria-label="CP, AP and CA compared"><table>
+<thead><tr><th>Choice</th><th>During a partition</th><th>Clients see</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td><strong>CP</strong></td><td>The minority side refuses, the majority side keeps serving.</td><td>Errors or timeouts, never old data.</td><td>Payments, stock counts, leader election, locks.</td></tr>
+<tr><td><strong>AP</strong></td><td>Every node answers from local data and accepts writes.</td><td>Possibly stale reads, conflicting writes to merge later.</td><td>Carts, feeds, "recently viewed", counters.</td></tr>
+<tr><td><strong>CA</strong></td><td>Not an option for a network: partitions happen.</td><td>Only true for one node or one datacenter without a network split to survive.</td><td>A single-node database.</td></tr>
+</tbody></table></div>
 <p>The hard part is that a node cannot tell a crashed peer from a cut link. Both look like silence. Waiting does not help, because the answer may never come.</p>
 <p>Even without a split, a replica that waits for its peers before answering is slower. That second trade, latency against consistency, is what PACELC adds.</p>
 </details>

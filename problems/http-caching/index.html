@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP caching: ETag and max-age · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">HTTP caching: ETag and max-age</h1>
+<p class="lead">Your app downloads the same 180 KB catalog on every call, although it changes once a day.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> clients, proxies and caches act on the method and the status code, and a plain 200 with the full body on every call wastes bandwidth and time.</p>
+<p><strong>Fix, conditional GET:</strong> send an ETag with the response. The client repeats the request with If-None-Match, and the server answers 304 with no body while the tag is unchanged. Cache-Control: max-age skips the request entirely.</p>
+<p><strong>Price:</strong> validation still costs a round trip, and max-age can show stale data.</p>
+</details>
+<details>
+<summary>Safe and idempotent methods</summary>
+<ul>
+<li><strong>Safe:</strong> GET, HEAD and OPTIONS do not change state, so a cache, a crawler or a prefetch may call them freely.</li>
+<li><strong>Idempotent:</strong> GET, HEAD, OPTIONS, PUT and DELETE have the same effect on the server whether you send them once or five times. A client may retry them after a timeout.</li>
+<li><strong>Neither:</strong> POST. PATCH is not idempotent by definition either, although a given PATCH can be designed so that it is.</li>
+</ul>
+<p>Idempotent does not mean the same response: the first DELETE can return 204 and the second 404, and the state is the same.</p>
+</details>
+<details>
+<summary>Status codes that matter</summary>
+<ul>
+<li><strong>200 OK:</strong> success with a body. <strong>201 Created:</strong> a new resource, with a Location header. <strong>204 No Content:</strong> success without a body.</li>
+<li><strong>301 Moved Permanently:</strong> the resource has a new address and clients may remember it. <strong>304 Not Modified:</strong> the answer to a conditional request, without a body.</li>
+<li><strong>400 Bad Request:</strong> the request is malformed or invalid. <strong>401 Unauthorized:</strong> not authenticated (the name is misleading). <strong>403 Forbidden:</strong> authenticated, but not allowed. <strong>404 Not Found:</strong> there is no such resource.</li>
+<li><strong>409 Conflict:</strong> the request clashes with the current state, such as a duplicate or an outdated version. <strong>429 Too Many Requests:</strong> rate limited, often with Retry-After.</li>
+<li><strong>500 Internal Server Error:</strong> the server failed. <strong>503 Service Unavailable:</strong> overloaded or in maintenance, often with Retry-After.</li>
+</ul>
+<p>Do not return 200 with an error in the body: caches, retry logic and monitoring all read the status code. As a rule, retry only idempotent requests, and only after 429, 503 or a timeout. A 400 or a 404 will not get better by asking again.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>first:    GET /catalog
+          -&gt; 200, ETag: "v7", body
+
+again:    GET /catalog
+          If-None-Match: "v7"
+          -&gt; 304 Not Modified, no body
+
+changed:  GET /catalog
+          If-None-Match: "v7"
+          -&gt; 200, ETag: "v8", new body</code></pre>
+<p>With Cache-Control: max-age=60 the client does not ask at all for 60 seconds. no-cache does not mean "do not store": it means store, but validate before every reuse. no-store means do not keep a copy.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Round trip:</strong> a 304 saves the body, not the latency of the request.</li>
+<li><strong>Staleness:</strong> within max-age the client does not see a change.</li>
+<li><strong>Server work:</strong> the tag must be cheap to compute, such as a version column. Hashing a large body on every request is not.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Responses that differ on every call, and data that must be fresh to the second. Per-user responses need Cache-Control: private, so that a shared cache never serves them to someone else.</p>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A client holds a response with ETag "v7" and max-age=60. At second 90 the content is still v7. What does the client send, and what comes back?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

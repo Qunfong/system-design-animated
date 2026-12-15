@@ -1,109 +1,126 @@
 const {violet, cyan, green, red, amber, idle} = Diagram.colors;
 const {ease, lerp} = Diagram;
 
-const gone = {clients: {hidden: true}, api: {hidden: true}};
-const route = ["clients", "api"];
+const gone = {client: {hidden: true}, api: {hidden: true}, orders: {hidden: true}};
+const full = ["client", "api", "orders"];
 const GOOD = "#d9f7ea";
 const WARN = "#fff3cc";
+const BAD = "#fde3e8";
+const PLAIN = "#ffffff";
 
-const exchange = d => {
-  d.text("request", 205, 150, idle);
-  d.text("server", 595, 150, idle);
-  if (d.t > 0.3) d.box(205, 185, 300, 32, {text: "GET /catalog"});
-  if (d.t > 1.2) d.box(205, 228, 300, 32, {text: "If-None-Match: \"v7\"", stroke: violet});
-  if (d.t > 2.4) d.box(595, 205, 300, 32, {text: "current ETag: \"v7\""});
-  if (d.t > 3.2) d.text("equal", 400, 215, green);
-  if (d.t > 3.8) d.line(400, 240, 400, 293, green, 3);
-  if (d.t > 4) d.box(400, 310, 440, 34, {text: "304 Not Modified", fill: GOOD, stroke: green});
-  if (d.t > 4.8) d.box(400, 358, 440, 34, {text: "no body: 0 KB instead of 180 KB"});
+const methods = d => {
+  d.text("method", 200, 160, idle);
+  d.text("safe: changes nothing", 400, 160, idle);
+  d.text("idempotent: repeat = once", 600, 160, idle);
+  [
+    [0.4, 205, "GET", [GOOD, green], [GOOD, green]],
+    [1.5, 250, "PUT", [WARN, amber], [GOOD, green]],
+    [2.6, 295, "DELETE", [WARN, amber], [GOOD, green]],
+    [3.7, 340, "POST", [WARN, amber], [BAD, red]]
+  ].forEach(([at, y, name, safe, same]) => {
+    if (d.t <= at) return;
+    d.box(200, y, 150, 36, {text: name, fill: PLAIN, stroke: violet});
+    d.box(400, y, 150, 36, {text: safe[1] === green ? "yes" : "no", fill: safe[0], stroke: safe[1]});
+    d.box(600, y, 150, 36, {text: same[1] === green ? "yes" : "no", fill: same[0], stroke: same[1]});
+  });
+  if (d.t > 5) d.text("PATCH: not guaranteed idempotent", 400, 385, idle);
 };
 
-const freshness = d => {
-  const cursor = 100 + 600 * Math.min(1, d.t / 5.5);
-  d.text("client with Cache-Control: max-age=60", 400, 150, idle);
-  d.box(250, 255, 300, 40, {text: "fresh: no request", fill: GOOD, stroke: green});
-  d.box(550, 255, 300, 40, {text: "revalidate: 304 or 200", fill: WARN, stroke: amber});
-  d.text("0 s", 100, 295, idle);
-  d.text("60 s", 400, 295, idle);
-  d.text("120 s", 700, 295, idle);
-  if (cursor > 200) {
-    d.line(200, 205, 200, 235, red, 3);
-    d.text("v9 published at 20 s", 200, 185, red);
-  }
-  if (cursor > 400) {
-    d.line(200, 318, 400, 318, red, 3);
-    d.text("client still shows v8", 300, 340, red);
-  }
-  d.line(cursor, 215, cursor, 280, violet, 3);
+const classes = d => {
+  d.text("first digit of the status code", 400, 160, idle);
+  [
+    [0.4, 200, "2xx  success: use the result", GOOD, green],
+    [1.4, 245, "3xx  moved: follow Location", PLAIN, violet],
+    [2.4, 290, "4xx  client error: fix it, no retry", WARN, amber],
+    [3.4, 335, "5xx  server error: retry with backoff", BAD, red]
+  ].forEach(([at, y, text, fill, stroke]) => {
+    if (d.t > at) d.box(400, y, 500, 36, {text, fill, stroke});
+  });
+  if (d.t > 4.8) d.text("429 and 503 may carry Retry-After: wait that long", 400, 385, amber);
 };
 
 Diagram.run({
   kicker: "SYSTEM DESIGN",
   pace: 1,
-  result: 2,
+  result: 4,
   route: true,
   risk: {items: [
-    "Validation still costs a round trip: only max-age saves the request.",
-    "With max-age the client can show stale data until it expires.",
-    "Private data needs Cache-Control: private, or a shared cache may serve it to others."
+    "Idempotent is a promise of the API: the server must build PUT and DELETE that way.",
+    "A retried POST needs an idempotency key, or it can create a second order.",
+    "Retrying a 4xx fails the same way. A 409 or 412 needs a fresh read first."
   ]},
   nodes: {
-    clients: {kind: "clients", at: [200, 305], caption: "Client", color: violet, metric: "no cache"},
-    api: {kind: "service", at: [580, 200], caption: "API", color: green}
+    client: {kind: "clients", at: [150, 308], caption: "Client", color: violet, metric: "order 42"},
+    api: {kind: "service", at: [400, 256], caption: "API", color: green},
+    orders: {kind: "database", at: [650, 204], caption: "Orders", color: cyan, metric: "1 order"}
   },
-  links: [["clients", "api"]],
-  monitor: {title: "BODY KB/REQUEST", rest: 180, max: 200, alarmAbove: 100},
+  links: [["client", "api"], ["api", "orders"]],
+  monitor: {title: "WRONG OUTCOMES", rest: 0, max: 2, alarmAbove: 0},
   steps: [
     {
-      seconds: 5,
-      title: "Full response every time",
-      note: "Nothing changed, yet every GET returns the full 180 KB body.",
-      monitor: () => 180,
-      nodes: () => ({api: {metric: "catalog v7"}}),
-      traffic: d => d.flow(route, [0.2, 2.6], 2.2, {color: violet, back: amber, label: "GET /catalog", backLabel: "200 180 KB"})
-    },
-    {
-      seconds: 5,
-      title: "The server adds an ETag",
-      note: "The response carries an ETag, a version tag. The client keeps it with the body.",
-      monitor: () => 180,
-      nodes: t => ({clients: {metric: t > 3.9 ? "ETag v7" : "no cache"}, api: {metric: "ETag v7"}}),
-      traffic: d => d.flow(route, [0.3], 3.6, {color: violet, back: amber, label: "GET /catalog", backLabel: "200 ETag v7"})
-    },
-    {
-      seconds: 5.5,
-      title: "Conditional GET",
-      note: "The client asks to send the body only if the tag changed. Same tag: 304, no body.",
-      monitor: t => lerp(180, 0, ease((t - 1.8) / 1.5)),
-      nodes: t => ({clients: {metric: "ETag v7"}, api: {metric: t > 1.8 ? "v7 unchanged" : "ETag v7"}}),
-      traffic: d => d.flow(route, [0.3], 3, {color: violet, back: green, label: "If-None-Match v7", backLabel: "304"})
-    },
-    {
-      seconds: 6,
-      title: "Compare, then answer",
-      note: "The server compares the two tags and skips the body.",
-      links: [],
+      seconds: 4.5,
+      title: "GET only reads",
+      note: "GET reads and changes nothing, so it can be cached and repeated.",
       monitor: () => 0,
-      nodes: () => gone,
-      traffic: exchange
-    },
-    {
-      seconds: 5.5,
-      title: "The content changes",
-      note: "A new tag means new content: the server answers 200 with the full body again.",
-      monitor: t => lerp(0, 180, ease((t - 1.8) / 1.5)),
-      nodes: t => ({clients: {metric: t > 3.3 ? "ETag v8" : "ETag v7"}, api: {metric: "ETag v8"}}),
-      traffic: d => d.flow(route, [0.3], 3, {color: violet, back: amber, label: "If-None-Match v7", backLabel: "200 ETag v8"})
+      traffic: d => d.flow(full, [0.3], 3.6, {color: violet, back: green, label: "GET /orders/42", backLabel: "200 order"})
     },
     {
       seconds: 6.5,
-      title: "Skip the request",
-      note: "max-age=60 skips the request, but data can be stale for up to 60 s.",
-      alarm: true,
+      title: "Verbs make promises",
+      note: "Safe: no change. Idempotent: repeating has the same effect as once.",
       links: [],
       monitor: () => 0,
       nodes: () => gone,
-      traffic: freshness
+      traffic: methods
+    },
+    {
+      seconds: 6.5,
+      title: "Retry a PUT",
+      note: "Answer lost, client retries: same PUT, same order 42, no harm.",
+      monitor: () => 0,
+      nodes: t => ({orders: {metric: "order 42"}, client: {metric: t > 3.4 ? "retry" : "order 42"}}),
+      traffic: d => {
+        d.hop(full, [0.3], 1.6, {color: violet, label: "PUT /orders/42"});
+        if (d.t > 2 && d.t < 3.2) {
+          d.block("client", "api", red);
+          d.text("answer lost", 275, 215, red);
+        }
+        d.flow(full, [3.2], 2.8, {color: amber, back: green, label: "PUT /orders/42", backLabel: "200"});
+      }
+    },
+    {
+      seconds: 6.5,
+      title: "Retry a POST",
+      note: "Each POST creates a new order, so the retry makes a second one.",
+      alarm: true,
+      monitor: t => t > 5 ? 1 : 0,
+      nodes: t => ({orders: {color: t > 5 ? red : amber, metric: t > 5 ? "2 orders" : "1 order"}}),
+      traffic: d => {
+        d.hop(full, [0.3], 1.6, {color: violet, label: "POST /orders"});
+        if (d.t > 2 && d.t < 3.2) {
+          d.block("client", "api", red);
+          d.text("answer lost", 275, 215, red);
+        }
+        d.flow(full, [3.2], 2.8, {color: amber, back: green, label: "POST /orders", backLabel: "201"});
+      }
+    },
+    {
+      seconds: 7,
+      title: "Status class, retry rule",
+      note: "The first digit says who must act. Retry 5xx, 429 and timeouts.",
+      links: [],
+      monitor: () => 0,
+      nodes: () => gone,
+      traffic: classes
+    },
+    {
+      seconds: 6.5,
+      title: "A GET that writes",
+      note: "A crawler or prefetcher can call any GET, so GET must not change data.",
+      alarm: true,
+      monitor: t => t > 4.4 ? 1 : 0,
+      nodes: t => ({client: {metric: "prefetch"}, orders: {color: t > 4.4 ? red : amber, metric: t > 4.4 ? "cancelled" : "1 order"}}),
+      traffic: d => d.flow(full, [0.4], 4, {color: amber, back: red, label: "GET /orders/42/cancel", backLabel: "200"})
     }
   ]
 });

@@ -142,7 +142,7 @@
         if (state.level && item.level !== state.level) created.classList.add("dim");
       });
       if (members.length > visible.length) {
-        const more = element("button", view, "more", `Show all ${members.length}`);
+        const more = element("button", view, "show-all", `Show all ${members.length}`);
         more.addEventListener("click", () => {
           state.expanded.add(area.id);
           redraw();

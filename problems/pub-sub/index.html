@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Publish/subscribe · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Publish/subscribe</h1>
+<p class="lead">One action has many followers, and your service calls each of them itself.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> the publisher of a change calls every interested service, so it inherits their latency and their outages.</p>
+<p><strong>Fix, publish/subscribe:</strong> publish one event to a topic and let every subscription receive its own copy.</p>
+<p><strong>Price:</strong> a broker to run, eventual consistency and duplicate deliveries.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A chain of synchronous calls couples the caller to every callee. Latencies add up, availability multiplies, and each new consumer means a code change and a deploy in the publisher. Calling in parallel cuts the latency but keeps the coupling.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>publisher:
+  save order and outbox row in one transaction
+  relay: publish OrderPlaced from the outbox
+
+each subscription:
+  event = receive()
+  if event.id not processed:
+      apply change and store event.id in one transaction
+  ack(event)</code></pre>
+<p>Instances that share one subscription split its messages. Different subscriptions each get all of them.</p>
+<p>A charge at an external provider cannot join your transaction: send the event id as the idempotency key.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Consistency:</strong> the client gets its answer before billing has run.</li>
+<li><strong>Duplicates:</strong> with at-least-once delivery every consumer has to be idempotent.</li>
+<li><strong>Ordering:</strong> usually kept only within a partition or ordering key, if at all.</li>
+<li><strong>Visibility:</strong> no single call stack. You need correlation ids, lag alerts and a dead letter queue.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>The caller needs the result to answer, such as a payment authorisation that decides whether the order is accepted. Call that service directly.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Point-to-point queue:</strong> one job, one worker. No fan out.</li>
+<li><strong>Change data capture:</strong> derive the events from the database log.</li>
+<li><strong>Webhooks:</strong> push to subscribers outside your system.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You run three instances of Billing. How do you set up the subscription so that one order is not handled by all three, while Email still gets it too?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

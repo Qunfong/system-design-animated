@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polling, server-sent events or WebSockets · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<a href="../../index.html">All components</a>
+<h1 id="content">Polling, server-sent events or WebSockets</h1>
+<p class="lead">How does the client learn that something changed?</p>
+<figure data-diagram></figure>
+<div class="compare" tabindex="0" role="region" aria-label="Comparison table">
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Polling</th><th scope="col">Server-sent events</th><th scope="col">WebSockets</th></tr></thead>
+<tbody>
+<tr><th scope="row">Direction</th><td>client asks</td><td>server pushes</td><td>both ways</td></tr>
+<tr><th scope="row">Delay</th><td>up to one interval</td><td>immediate</td><td>immediate</td></tr>
+<tr><th scope="row">Open connections</th><td>none kept open</td><td>one per client</td><td>one per client</td></tr>
+<tr><th scope="row">Effort</th><td>very little</td><td>little, reconnect built into browsers</td><td>reconnect and protocol are yours</td></tr>
+</tbody>
+</table>
+</div>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p>Take the simplest one that meets the delay you actually need.</p>
+</details>
+<details>
+<summary>Choose polling or server-sent events when</summary>
+<ul>
+<li>Polling: changes are rare or a delay of some seconds is fine.</li>
+<li>Server-sent events: live updates from the server, such as progress or notifications.</li>
+</ul>
+</details>
+<details>
+<summary>Choose WebSockets when</summary>
+<ul>
+<li>WebSockets: frequent messages both ways, such as chat or collaborative editing.</li>
+</ul>
+</details>
+<details>
+<summary>Common mistake</summary>
+<p>Choosing WebSockets for a status page, then discovering that balancing, deploys and reconnects all became harder.</p>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You deploy while 100,000 clients hold open connections. What happens when they all reconnect, and which earlier pattern helps?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

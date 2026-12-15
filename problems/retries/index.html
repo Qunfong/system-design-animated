@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retries with backoff and jitter · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Retries with backoff and jitter</h1>
+<p class="lead">A database struggles for a moment, and the retries turn it into an outage.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> retries multiply load on something that is already struggling.</p>
+<p><strong>Fix, backoff with jitter:</strong> retry in one layer, wait longer each time, randomise the wait.</p>
+<p><strong>Price:</strong> slower answers for the retried requests, and failures that are easier to miss.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A failing system gets more traffic exactly when it can handle less. Each layer that retries multiplies the layers below it.</p>
+<p>Three attempts at the client and three at the service give 3 × 3 = 9 database calls. A third layer makes it 27. Without randomness, everyone who failed together comes back together.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>call_with_retries(request):
+    for attempt in 1..3:
+        result = call(request, timeout)
+        if result is success or not worth retrying:
+            return result
+        if attempt == 3 or retry budget is empty:
+            return result
+        sleep(random(0, 100 ms * 2^(attempt - 1)))</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Latency:</strong> the waits add up, so keep the total below what your caller waits.</li>
+<li><strong>Hidden trouble:</strong> retries can mask a failing dependency. Measure the retry rate.</li>
+<li><strong>Duplicates:</strong> repeating a write is only safe with idempotency.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not retry errors that will fail again, such as a bad request or missing permission. Do not retry writes that are not idempotent.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Retry budget:</strong> allow retries for at most a small share of traffic, so a big outage switches them off.</li>
+<li><strong>Circuit breaker:</strong> stop calling for a while when almost everything fails.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The database is down for ten minutes. Why is backoff not enough, and which pattern helps?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

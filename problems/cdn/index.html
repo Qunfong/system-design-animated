@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CDN · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">CDN</h1>
+<p class="lead">The shop is fast in Amsterdam and painfully slow in Sydney.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> distant users wait on the network, not on your code.</p>
+<p><strong>Fix, CDN:</strong> serve copies from locations close to the user.</p>
+<p><strong>Price:</strong> you have to control how long copies live and how to replace them.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A request to the other side of the world spends hundreds of milliseconds travelling, and a page needs many requests.</p>
+<p>Light in fibre needs time. Setting up a secure connection takes several trips before the first byte of content.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>files that carry a version in the name (app.3f9a.js):
+    Cache-Control: public, max-age = 1 year, immutable
+
+pages that point to those files:
+    Cache-Control: revalidate every time
+
+personal responses (cart, account):
+    Cache-Control: private, no-store</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Invalidation:</strong> clearing copies everywhere is slow and easy to forget.</li>
+<li><strong>Leaks:</strong> caching a personal response publicly shows one user's data to another.</li>
+<li><strong>Misses:</strong> rarely requested content still travels to the origin.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>An internal tool used from one office, or responses that are different for every user, gain little from edge copies.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Region near the users:</strong> run the application there too, which brings the data problem with it.</li>
+<li><strong>Fewer and smaller files:</strong> compression and lighter pages help everyone.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You deploy new JavaScript under the same file name. What will some users experience?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transactions and isolation · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Transactions and isolation</h1>
+<p class="lead">There is one item left, and two people buy it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> two requests both act on the same old value.</p>
+<p><strong>Fix, atomic check:</strong> let the database test the condition and change the row in one step.</p>
+<p><strong>Price:</strong> writers of the same row queue up.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Reading a value, deciding in your code and then writing is only safe if nobody changes the value in between. Under load somebody does.</p>
+<p>Putting both steps in a transaction is not automatically enough. The common default, read committed, lets two transactions read the same value and both write afterwards.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>unsafe:
+    stock = read stock of item
+    if stock &gt; 0:
+        write stock - 1
+        create order
+
+safe, in one transaction:
+    changed = update stock = stock - 1
+              where item = X and stock &gt; 0
+    if changed == 0: sold out
+    else: create order</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Contention:</strong> a very popular row becomes a queue.</li>
+<li><strong>Failures to handle:</strong> stricter isolation aborts one transaction, and your code has to retry it.</li>
+<li><strong>Deadlocks:</strong> updating several rows in different orders can block both transactions.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If a lost update does no harm, such as a rough view counter, strict protection is not worth the waiting.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Row lock:</strong> select the row for update before deciding.</li>
+<li><strong>Optimistic version:</strong> update only if the version is still the one you read.</li>
+<li><strong>Serializable isolation:</strong> the strongest setting, with retries.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The rule spans two rows: at least one of two doctors must stay on call. Why does a conditional update on one row not protect it?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

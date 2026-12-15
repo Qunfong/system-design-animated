@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consistent hashing · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Consistent hashing</h1>
+<p class="lead">You add one cache server and suddenly almost every request is a miss.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> with modulo, changing the number of servers moves most keys.</p>
+<p><strong>Fix, consistent hashing:</strong> place servers and keys on a ring, so only neighbouring keys move.</p>
+<p><strong>Price:</strong> a little more code, and virtual nodes to keep the load even.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>hash mod N depends on N, so every key is recalculated when N changes. From 3 to 4 servers, three of every four keys move.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>for each server, for i in 1..100:
+    ring[hash(server + i)] = server
+
+lookup(key):
+    return first ring entry at or after hash(key), wrapping around</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Misses:</strong> the moved share still has to be filled again.</li>
+<li><strong>Membership:</strong> every client needs the same ring.</li>
+<li><strong>Skew:</strong> hot keys stay hot.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>The number of servers never changes, or a managed service already spreads the keys.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Fixed slots:</strong> many small partitions assigned to servers, moved one by one.</li>
+<li><strong>Rendezvous hashing:</strong> pick the server with the highest hash for the key.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Five servers, one dies. Roughly which share of the keys moves on a ring, and with modulo?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

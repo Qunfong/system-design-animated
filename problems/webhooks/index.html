@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webhooks · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Webhooks</h1>
+<p class="lead">You need to know when something finishes in someone else's system.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> asking over and over wastes calls and still learns about it late.</p>
+<p><strong>Fix, webhook:</strong> give the other side a URL that it calls when the event happens.</p>
+<p><strong>Price:</strong> you run a public endpoint that must handle duplicates, delays and forgeries.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Only the provider knows the moment something changes. Polling guesses that moment.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on POST /hooks:
+    if signature(body) is wrong: return 401
+    if event id already stored: return 200
+    store the event
+    return 200
+worker: process stored events</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Exposure:</strong> a public endpoint to secure.</li>
+<li><strong>Order:</strong> a later event can arrive first.</li>
+<li><strong>Testing:</strong> the provider must be able to reach your machine.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>You need the result within the same request, or the client cannot receive calls.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Polling with backoff:</strong> simple and fine for rare events.</li>
+<li><strong>Message broker:</strong> when both sides are yours.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The same payment event arrives twice. What stops you from shipping twice?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

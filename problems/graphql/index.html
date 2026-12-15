@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GraphQL · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">GraphQL</h1>
+<p class="lead">One mobile screen needs five requests, and most of what they return is never shown.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> fixed endpoints make a client fetch too much and still call again and again.</p>
+<p><strong>Fix, GraphQL:</strong> expose one typed schema and let the client ask for exactly the fields it needs in one request.</p>
+<p><strong>Price:</strong> the server has to batch, limit and cache what clients can now ask freely.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A REST resource usually has one response shape for all its clients. Web, mobile and partners need different parts of it, and data that links to other data costs another round trip for each level.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>query {
+  user(id: 7) {
+    name
+    orders(last: 100) { total product { name } }
+  }
+}
+
+resolver Order.product(order):
+  return productLoader.load(order.productId)
+
+productLoader = batch(ids =&gt; products.findByIds(ids))</code></pre>
+<p>Create the loaders per request, so one user never gets data cached for another.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>N+1:</strong> nested resolvers call once per item unless you batch.</li>
+<li><strong>Protection:</strong> depth and cost limits, page size limits and timeouts. Counting requests alone is not a rate limit.</li>
+<li><strong>Caching:</strong> one URL for everything, so HTTP caches need persisted queries sent as GET.</li>
+<li><strong>Authorization:</strong> checked on fields and objects, not only on the endpoint.</li>
+<li><strong>Observability:</strong> metrics per operation and resolver instead of per URL.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>One client with a few stable screens, service to service calls, or file downloads. Plain HTTP endpoints are simpler to cache and to protect.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Backend for frontend:</strong> one tailored endpoint per screen or client.</li>
+<li><strong>Field and expand parameters:</strong> let REST clients trim or embed data.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your API allows 100 requests per minute per client. Why does that not protect a GraphQL server?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

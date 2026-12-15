@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache-aside or write-through · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<a href="../../index.html">All components</a>
+<h1 id="content">Cache-aside or write-through</h1>
+<p class="lead">Who puts data in the cache, and when?</p>
+<figure data-diagram></figure>
+<div class="compare" tabindex="0" role="region" aria-label="Comparison table">
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Cache-aside</th><th scope="col">Write-through</th></tr></thead>
+<tbody>
+<tr><th scope="row">Filled</th><td>on the first read</td><td>on every write</td></tr>
+<tr><th scope="row">First read after a write</th><td>a miss</td><td>a hit</td></tr>
+<tr><th scope="row">Who writes the cache</th><td>the service, on a read</td><td>the service or a cache layer, on a write</td></tr>
+<tr><th scope="row">Cache is down</th><td>reads go to the database</td><td>writes need a fallback; a failed second write leaves a stale cache</td></tr>
+<tr><th scope="row">Memory</th><td>only what is read</td><td>also what nobody reads</td></tr>
+</tbody>
+</table>
+</div>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p>Cache-aside is the default; write-through pays off when written data is read soon and often.</p>
+</details>
+<details>
+<summary>Choose cache-aside when</summary>
+<ul>
+<li>Reads are far more common than writes.</li>
+<li>You want the system to keep working without the cache.</li>
+</ul>
+</details>
+<details>
+<summary>Choose write-through when</summary>
+<ul>
+<li>Fresh values are read immediately, such as a session.</li>
+<li>A miss right after a write is too expensive.</li>
+</ul>
+</details>
+<details>
+<summary>Common mistake</summary>
+<p>Treating either one as consistent. Database and cache are still two writes that can partly fail.</p>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>With write-through, the database write succeeds and the cache write fails. What do readers see?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

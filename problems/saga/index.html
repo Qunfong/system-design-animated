@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saga · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Saga</h1>
+<p class="lead">The item is reserved, and then the payment is declined.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a multi-step action fails halfway and leaves things inconsistent.</p>
+<p><strong>Fix, saga:</strong> a chain of local transactions, each with a compensating action.</p>
+<p><strong>Price:</strong> others can see the in-between states, and compensations need the same care as the steps.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>One business action writes to several services that each own their data. You cannot roll them all back with one transaction.</p>
+<p>Two-phase commit would lock all participants until everyone agrees. Many services and providers do not support it, and it makes all of them depend on the slowest.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>place(order):
+    done = []
+    for step in [reserve stock, charge payment, ship]:
+        save progress
+        if step.run(order) succeeds:
+            done.add(step)
+        else:
+            for finished in reverse(done):
+                retry finished.undo(order) until it works
+            mark order cancelled
+            return
+
+# unclear outcome (timeout): check the status before undoing</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>No isolation:</strong> other requests see half-finished orders.</li>
+<li><strong>Undo is not rewind:</strong> a sent email cannot be unsent, only followed by another.</li>
+<li><strong>State:</strong> the progress must survive a crash, and every step must be idempotent.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the data can live in one database, use one transaction. That is far simpler than any saga.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Order the steps:</strong> do what can be undone first, and what cannot be undone last.</li>
+<li><strong>Choreography:</strong> services react to each other's events without a coordinator; less central, harder to follow.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Why reserve before charging? Which step of a real order would you put last, and why?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

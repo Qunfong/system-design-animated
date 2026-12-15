@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API versioning · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">API versioning</h1>
+<p class="lead">The new app needs a different response, and the old app is still on thousands of phones.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> you cannot update all clients at the moment you change the API.</p>
+<p><strong>Fix, compatible changes first, then versions:</strong> add instead of change, and open a new version only when that is not possible.</p>
+<p><strong>Price:</strong> every live version is code to test, run and secure until its last client leaves.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An API response is a contract. Clients depend on field names, types, meanings and error codes, including things you never promised in writing. Mobile apps and partner systems update on their own schedule, not yours.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<p>Keep one core with the newest model and translate at the edge for older versions.</p>
+<pre><code>GET /v2/orders/42:
+    return core.order(42)
+
+GET /v1/orders/42:
+    order = core.order(42)
+    return order with price = order.money.amount</code></pre>
+<p>To retire a version: measure who still calls it, announce a date, send the Deprecation and Sunset response headers, and remove it after the date.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Maintenance:</strong> tests and fixes for each version you keep.</li>
+<li><strong>Limits:</strong> a translation is only possible while the new model can still express the old one.</li>
+<li><strong>Coordination:</strong> removing a version needs monitoring, notice and follow-up with the owners of the clients.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>An internal API with one client that you deploy yourself needs no version numbers. Change it in compatible steps: add the new field, move the client, remove the old field.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Version in a header:</strong> the URL stays stable, but the version is harder to see in logs and caches must vary on the header.</li>
+<li><strong>Pinned version per client:</strong> each client keeps the behaviour of the date it joined until it asks for a newer one.</li>
+<li><strong>Contract tests:</strong> each consumer states what it reads, and the build fails when a change breaks it.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You add the value "refunded" to a status field that had two values. No field was removed or renamed. Can this break a client?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

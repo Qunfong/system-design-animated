@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service discovery · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Service discovery</h1>
+<p class="lead">A deploy gives your dependency a new address, and the caller keeps calling the old one.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> instances are replaced and scaled all the time, so addresses in config go out of date.</p>
+<p><strong>Fix, service registry:</strong> instances register and send heartbeats, and callers look up the live ones by name.</p>
+<p><strong>Price:</strong> one more highly available system, and lists that are always a little behind.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>In an autoscaled platform an address belongs to one instance for only as long as that instance lives. The name of a service is stable, the addresses behind it are not.</p>
+<p>A missing heartbeat can mean a crash or only a cut network. Removing an instance is therefore a guess, as every timeout is.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>instance:  on ready:    registry.register("payments", address)
+           every 5s:    registry.heartbeat()
+           on shutdown: registry.deregister(), then drain
+registry:  no heartbeat for 15s: remove the instance
+caller:    list = cached lookup("payments"), refresh or watch
+           pick one; on connect error try another</code></pre>
+<p>This is client side discovery: the caller holds the list and chooses. With server side discovery the caller calls one stable address, and a load balancer or proxy holds the list and chooses. The list can be stale there too. Many platforms do registration for you, based on their own health checks.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Staleness:</strong> a crashed instance stays listed for the heartbeat timeout plus the cache time.</li>
+<li><strong>Retries:</strong> callers need them, and retrying a payment is safe only with an idempotency key. A timeout does not prove that nothing happened.</li>
+<li><strong>Operation:</strong> the registry must be highly available. Callers keep the last known list when it is down, so they stay up with old data.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A few stable servers, or a platform that already gives each service a stable name with load balancing behind it. Use that and add nothing.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>DNS records:</strong> simple, but caching keeps old addresses alive for the TTL or longer.</li>
+<li><strong>Load balancer address:</strong> callers know one name, the balancer tracks the instances.</li>
+<li><strong>Service mesh:</strong> a local proxy next to each instance does discovery and retries.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The registry loses network contact with half of the instances that are in fact healthy. Should it remove them all?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

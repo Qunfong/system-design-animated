@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sharding and hot keys · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Sharding and hot keys</h1>
+<p class="lead">Data is split over two databases, and one of them does almost all the work.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one popular key overloads its shard.</p>
+<p><strong>Fix, split the key:</strong> divide that key into buckets that land on different shards.</p>
+<p><strong>Price:</strong> reads for that key must gather from several places.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Sharding spreads keys, not work. If one key gets most of the traffic, the shard that owns it gets most of the traffic.</p>
+<p>A shard key that looks even by number of rows can be badly uneven by traffic. Real customers differ by orders of magnitude.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>shard_for(order):
+    key = order.shop
+    if order.shop is marked hot:
+        key = order.shop + "#" + hash(order.id) % 8
+    return shard that owns hash(key)
+
+list_orders(hot shop):
+    ask every bucket
+    merge the results</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Fan-out:</strong> one read becomes several, as slow as the slowest.</li>
+<li><strong>Lost guarantees:</strong> transactions and unique constraints across shards no longer come for free.</li>
+<li><strong>Moving data:</strong> changing the key or the number of shards is a migration.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not shard at all while one database can do the job. Better queries, indexes, a cache, read replicas and a bigger machine are all cheaper.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Own shard:</strong> give the biggest customer a database of its own.</li>
+<li><strong>Cache the hot key:</strong> enough when the load is mostly reads.</li>
+<li><strong>Consistent hashing:</strong> move less data when you add a shard.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You shard orders by date. What happens to today's shard, and why?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

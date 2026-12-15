@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backpressure and load shedding · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Backpressure and load shedding</h1>
+<p class="lead">Work arrives twice as fast as it is processed, and the queue only grows.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> an unbounded queue grows until waiting times are useless or memory runs out.</p>
+<p><strong>Fix, backpressure:</strong> bound the queue and push the refusal back to whoever produces the work.</p>
+<p><strong>Price:</strong> work is refused or delayed, and producers must handle that.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>When work arrives faster than it leaves, a queue does not solve anything. It only moves the failure to later, as long waits and full memory.</p>
+<p>At 200 in and 100 out per second the queue grows by 100 every second. A job behind 10,000 others waits 100 seconds, long after its user gave up.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>accept(job):
+    if queue.size &gt;= 500:
+        return 429, retry later
+    queue.add(job)
+    return accepted
+
+worker:
+    loop:
+        job = queue.take()
+        if job is older than anyone will wait:
+            drop it
+        else:
+            process(job)</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Refused work:</strong> someone has to decide what happens to it.</li>
+<li><strong>Choosing the bound:</strong> longest acceptable wait × processing rate. Here 5 s × 100 = 500.</li>
+<li><strong>Retry storms:</strong> refused producers must back off, or the refusals become load of their own.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A queue that absorbs a short burst and drains afterwards is doing its job. Backpressure matters when the extra traffic lasts.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Add workers:</strong> the right answer when the load is normal and growing, if the thing behind the workers can take it.</li>
+<li><strong>Pull instead of push:</strong> consumers ask for work when they are ready.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You add more workers and the database behind them slows down. What happened to your bottleneck?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

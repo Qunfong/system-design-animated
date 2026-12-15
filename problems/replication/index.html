@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Replication lag · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Replication lag</h1>
+<p class="lead">You save your profile, reload the page, and see the old one.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a read replica has not caught up with your write.</p>
+<p><strong>Fix, read your own writes:</strong> send a user's reads to the primary shortly after that user wrote.</p>
+<p><strong>Price:</strong> more load on the primary and routing logic to maintain.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Copies give you more read capacity and a spare when the primary dies. Asynchronous copies are always a little behind, and under load more than a little.</p>
+<p>The primary confirms your write before the replica has it. CAP is about a related choice: when the network splits, a system must either refuse some requests or answer with data that may be wrong.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>read(user, query):
+    if user wrote less than 10 s ago:
+        return primary.run(query)
+    if replica lag &gt; limit:
+        return primary.run(query)
+    return replica.run(query)</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Primary load:</strong> in a write surge more reads move to the busiest machine.</li>
+<li><strong>Guessing the window:</strong> lag can exceed the time you chose.</li>
+<li><strong>Failover:</strong> promoting a lagging replica loses the writes it never received.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Product descriptions, dashboards and search results can usually be a few seconds old. Leave those on the replica.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Synchronous replication:</strong> wait for the copy before confirming; safer and slower, and writes stall if the copy is unreachable.</li>
+<li><strong>Track the position:</strong> read from a replica only once it has reached your write.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The same user saves on a phone and reads on a laptop. Which versions of this fix still work?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

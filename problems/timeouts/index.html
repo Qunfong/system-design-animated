@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeouts · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Timeouts</h1>
+<p class="lead">A payment provider gets slow, and your service stops answering everyone.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a slow provider holds all your threads.</p>
+<p><strong>Fix, timeouts:</strong> give up after a fixed time and free the thread.</p>
+<p><strong>Price:</strong> some calls you cut off would have succeeded.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A slow dependency is worse than a dead one. A dead one fails at once. A slow one keeps each of your threads waiting, until none are left and even requests that never touch the provider are refused.</p>
+<p>Busy threads = requests per second × seconds each one takes (Little's law). At 100 requests per second, 0.1 s needs 10 threads. At 30 s it needs 3,000, and you have 200.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>handle(request):
+    deadline = now + time the caller will wait
+    remaining = deadline - now
+    if remaining is used up:
+        fail fast
+
+    result = provider.call(request, timeout = min(remaining, 1 s))
+
+    if timed out:
+        outcome is UNKNOWN, not failed
+        check the status later, do not blindly charge again</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Unknown outcomes:</strong> a timeout does not tell you whether the work happened.</li>
+<li><strong>Choosing the value:</strong> too short cuts off healthy calls, too long protects nothing. Start from the slowest normal response, such as p99, and add margin.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>There is no good case for no timeout on a network call. Long batch jobs need a long one, or should become asynchronous work with a status you can poll.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Deadline propagation:</strong> pass the remaining time downstream so nobody works on an answer that is no longer wanted.</li>
+<li><strong>Separate pools:</strong> give each dependency its own threads, so one cannot take them all.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your caller waits 2 seconds. You call two services one after the other, each with a 2 second timeout. What goes wrong?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

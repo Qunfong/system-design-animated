@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Indexing · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Indexing</h1>
+<p class="lead">A query that was instant last year now takes seconds.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a query reads the whole table to find a few rows.</p>
+<p><strong>Fix, index:</strong> keep a sorted structure on the columns you search by.</p>
+<p><strong>Price:</strong> slower writes and more storage.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Without an index the database can only find a row by looking at every row. That cost grows with the table, so it passes every test on small data and fails in production.</p>
+<p>A scan grows in step with the table: 1,000 times more rows is roughly 1,000 times more work. A tree index grows very slowly, so the same lookup stays a handful of page reads.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>slow:    for row in orders:            # 10,000,000 steps
+             if row.email == wanted: keep row
+
+indexed: position = index_on_email.find(wanted)   # a few steps
+         return rows at position
+
+check:   explain &lt;your query&gt;         # does it use the index?</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Writes:</strong> each index is updated on every insert, and on updates of its columns.</li>
+<li><strong>Storage and memory:</strong> indexes compete with data for the cache.</li>
+<li><strong>Column order:</strong> an index on (customer, date) helps a search on customer, much less one on date alone.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Small tables, columns with very few distinct values, and write-heavy tables that are rarely searched often get nothing from another index.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Covering index:</strong> include the returned columns so the table is not touched.</li>
+<li><strong>Narrower queries:</strong> fetch a page of results instead of everything.</li>
+<li><strong>Partitioning:</strong> split very large tables by time when old data is rarely read.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You have an index on email, but searching with lower(email) is still slow. Why?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

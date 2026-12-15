@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event sourcing · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Event sourcing</h1>
+<p class="lead">The database says the balance is €50, and nobody can tell how it got there.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> updating state in place throws away the changes that produced it.</p>
+<p><strong>Fix, event sourcing:</strong> append every change as an immutable event and derive the state from the events.</p>
+<p><strong>Price:</strong> old event shapes to support forever, and read models for most queries.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A row holds only the latest value. An audit log written next to the update, outside its transaction, can drift from the real data. In event sourcing the events are the source of truth, so they cannot disagree with the state built from them.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>handle(withdraw):
+  events = load("account-7")
+  state  = fold(apply, empty, events)
+  if state.balance &lt; withdraw.amount: reject
+  append("account-7", Withdrew(amount),
+         expectedVersion = state.version)</code></pre>
+<p>The expected version is optimistic concurrency: if another writer appended first, the append fails and you load and decide again.</p>
+<p>Events are facts in the past tense. A mistake is corrected by a new event, not by editing an old one.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Schema evolution:</strong> upcasters or versioned handlers for every old shape.</li>
+<li><strong>Queries:</strong> "all accounts over €1,000" needs a projection, usually updated after the write.</li>
+<li><strong>Replay time:</strong> long streams need snapshots.</li>
+<li><strong>Erasure:</strong> keep personal data outside the events, or encrypt it with a key per person that you can delete.</li>
+<li><strong>Side effects:</strong> a replay must not send the emails again.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Simple create, read, update and delete where nobody asks how the value came to be. It is a choice per aggregate, not for the whole system.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Audit table:</strong> written in the same transaction as the update. Simple, but the state stays the source of truth.</li>
+<li><strong>Temporal tables:</strong> the database keeps old row versions.</li>
+<li><strong>Change data capture:</strong> records what changed, but not why.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Two withdrawals of €40 arrive at the same moment and the balance is €50. What stops both from being appended?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

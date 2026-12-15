@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thundering herd · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Thundering herd</h1>
+<p class="lead">One popular cache key expires, and the database gets the same question a thousand times.</p>
+<figure data-diagram></figure>
+
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a hot key expires, every request misses at once, and each one runs the same query.</p>
+<p><strong>Fix, single flight:</strong> one request loads the value, the others wait for it.</p>
+<p><strong>Price:</strong> waiters are slower, and each server still sends its own query.</p>
+</details>
+<details>
+<summary>Why it snowballs</summary>
+<p>A cache hides how much traffic your database would get without it. When a hot key expires, every request misses at once, and each one runs the same query. The connection pool fills, queries slow down, the cache stays empty longer, and even more requests pile up. Also called a <em>cache stampede</em>.</p>
+</details>
+<details>
+<summary>How single flight works</summary>
+<pre><code>get(key):
+    value = cache.get(key)
+    if value exists:
+        return value
+
+    if nobody is loading key:     # atomic
+        claim key
+        value = cache.get(key) or database.query(key)
+        cache.set(key, value, ttl + random jitter)
+        hand value (or the error) to all waiters
+        release key, also when the load fails
+        return value
+
+    return wait for the loader, with a timeout</code></pre>
+<p>Three details decide whether this works:</p>
+<ul>
+<li><strong>Claim atomically.</strong> If checking and claiming are two steps, several requests become the loader.</li>
+<li><strong>Do not hold a shared lock while querying.</strong> A slow query for one key must not block other keys.</li>
+<li><strong>Check the cache again after claiming.</strong> A request may have missed just as the previous load finished.</li>
+</ul>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Latency:</strong> waiters are as slow as the one request they wait for.</li>
+<li><strong>Shared failure:</strong> if that load fails, all waiters fail with it.</li>
+<li><strong>Hanging loads:</strong> without a timeout on the query and on the wait, one stuck query holds every waiter.</li>
+<li><strong>Per server only:</strong> ten instances can still send ten queries.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Skip it when the query is cheap or the key is rarely requested: you add code and failure modes to save almost nothing. Do not jump to a distributed lock either. Ten queries are usually fine; a lock service that goes down is not.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>TTL jitter:</strong> add randomness to expiry times so many keys do not expire together. It does not help a single hot key.</li>
+<li><strong>Stale-while-revalidate:</strong> serve the old value while one request refreshes it. Fast, but readers can see old data.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Ten servers each use single flight. The hot key expires. How many queries reach the database, and when would that be a problem?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

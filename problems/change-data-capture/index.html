@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change data capture · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Change data capture</h1>
+<p class="lead">Your search index is minutes behind the database, and deleted products never leave it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a polling job is late, adds load, and cannot see rows that are gone or values that changed twice between two runs.</p>
+<p><strong>Fix, change data capture:</strong> read the database's own change log and stream every committed change to the consumers.</p>
+<p><strong>Price:</strong> a connector to run and monitor, and consumers that depend on your table layout.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A query shows the current state, not what happened. A hard delete leaves no row to select. A timestamp column also has gaps: a transaction can commit after the poll with an older timestamp.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>once:    copy a snapshot of the table, remember the log position
+forever:
+  change = log.next(after position)
+  publish(change.table, change.key, change.operation, change.after)
+  save(position = change.position)
+
+consumer:
+  delete:  index.remove(key)
+  other:   index.upsert(key, after)</code></pre>
+<p>Databases expose the log for replication, for example the logical decoding of the write-ahead log or the binary log. A connector usually publishes to a log broker, so several consumers can read the same changes. The position is saved after publishing, so delivery is at least once.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Operations:</strong> alert on connector lag and on the size of the kept log. With a PostgreSQL replication slot, the database keeps all unread log, so a stopped connector fills the disk. MySQL expires its binary log instead: if the connector is down too long, the position is gone and you need a new snapshot.</li>
+<li><strong>Coupling:</strong> a schema change can break every consumer.</li>
+<li><strong>Delay:</strong> the copy is still behind, usually by little, and more when the connector is slow.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A nightly report on a small table is fine with a query. If consumers need business events such as "order cancelled", raw row changes are the wrong contract.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Transactional outbox:</strong> you write the event yourself in the same transaction, and can relay that table with CDC.</li>
+<li><strong>Soft delete and polling:</strong> simple, and enough when minutes of delay are fine.</li>
+<li><strong>Triggers:</strong> write changes to a table, at the cost of extra work in every transaction.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The connector publishes a change and crashes before it saves the position. What does the search index receive after the restart, and why is an upsert by key enough if order is kept?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

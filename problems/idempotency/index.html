@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Idempotency · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Idempotency</h1>
+<p class="lead">The answer to a payment gets lost, the client tries again, and the customer pays twice.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a retried payment is executed twice.</p>
+<p><strong>Fix, idempotency key:</strong> the client sends one key per intent, and the server rejects a key it has already executed.</p>
+<p><strong>Price:</strong> storage and cleanup for keys, and care around half-finished requests.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A client that gets no answer cannot know whether the work happened. Trying again is correct behaviour, so the server has to make repeating harmless.</p>
+<p>Networks lose answers as well as requests. A lost answer looks exactly like a lost request to the client.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>pay(key, order):
+    claim key as "processing"        # unique, atomic
+    if key already existed:
+        if finished: reject with 409 "already executed"
+        else: reject with 409 "still processing"
+
+    result = provider.charge(order, key)
+    mark key as finished
+    return result
+
+client:
+    409 "already executed"  -&gt;  treat as paid</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Client work:</strong> a rejection now means success, and every client has to know that. The alternative is to save the first answer and return it again.</li>
+<li><strong>Storage:</strong> every key is kept for a while. Too short and a late retry charges again.</li>
+<li><strong>Half-finished work:</strong> if you crash after charging but before storing, the key stays "processing". Pass the same key to the provider so finishing it is safe.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Reads and operations that set a value outright are already safe to repeat. Adding keys there is work without a benefit.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Natural keys:</strong> a unique constraint on order id, if one payment per order is a real rule.</li>
+<li><strong>State checks:</strong> only move an order from "open" to "paid" once.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Two identical requests arrive at the same millisecond. Which line of the pseudocode stops the double charge, and what must it guarantee?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

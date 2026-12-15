@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reverse proxy · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Reverse proxy</h1>
+<p class="lead">Your app server spends its time on encryption, files and slow connections instead of your code.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> slow connections and routine work occupy the workers that run your code.</p>
+<p><strong>Fix, reverse proxy:</strong> a proxy in front that ends TLS, serves static files and buffers requests.</p>
+<p><strong>Price:</strong> one more component, and the app no longer sees the client's address directly.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Servers with one worker per connection run out of workers when clients are slow, even though the CPU is idle.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>client  -&gt;  proxy:  TLS ends here
+if path is a static file:
+    answer from the proxy
+else:
+    read the whole request
+    forward it, with X-Forwarded-For</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Operations:</strong> another thing to configure, watch and run twice.</li>
+<li><strong>Limits:</strong> timeouts and body sizes now exist in two places.</li>
+<li><strong>Streaming:</strong> buffering must be off for event streams and large uploads.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A managed platform or load balancer in front of you already does this.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>CDN:</strong> serves static files even closer to the user.</li>
+<li><strong>Non-blocking server:</strong> the app itself copes with many slow connections.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your rate limiter keys on IP address and you add a proxy. What happens to all users?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

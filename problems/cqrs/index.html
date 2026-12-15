@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CQRS · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">CQRS</h1>
+<p class="lead">One schema has to protect your writes and also feed every screen, and it does neither well.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> writes and reads need different shapes and capacity, but share one model and one database.</p>
+<p><strong>Fix, CQRS:</strong> handle commands with a write model and answer queries from read models built for them.</p>
+<p><strong>Price:</strong> more moving parts, and reads that lag behind writes.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A normalized schema keeps rules and transactions simple, but a screen then needs many joins. Indexes and denormalized columns added for the screens make each write more expensive. Both sides compete for the same CPU, locks and connections.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>command side:
+  validate against current state
+  in one transaction: change data, add event to outbox
+
+projector:
+  for each event, in order per order id:
+      if event.version &gt; row.version: update read row
+
+query side:
+  return the ready row, no business rules</code></pre>
+<p>CQRS is the split of the models. Separate databases are optional, and it does not require event sourcing.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Staleness:</strong> the user may not see their own change. Return the new data from the command, or let the query wait for that version.</li>
+<li><strong>Reliability:</strong> events must not be lost, so you need an outbox or change data capture.</li>
+<li><strong>Operations:</strong> watch projection lag and be able to rebuild a read model, from the write database or from retained events.</li>
+<li><strong>Code:</strong> two models and the mapping between them.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Screens look much like the tables, or every read must be current. Apply it to the one part of a system that needs it, not everywhere.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Read replicas:</strong> same schema, more read capacity, also with lag.</li>
+<li><strong>Materialized view:</strong> a precomputed query inside the database.</li>
+<li><strong>Cache:</strong> for the few queries that repeat.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Before a command accepts an order, it has to check the remaining stock. Should it ask the read model?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

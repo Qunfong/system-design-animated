@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connection pooling · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Connection pooling</h1>
+<p class="lead">The queries are fast, but the database runs out of connections under load.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> opening a connection for each request costs more than a short query, and a spike passes the database connection limit.</p>
+<p><strong>Fix, connection pool:</strong> open a fixed number of connections once, and let requests borrow and return them.</p>
+<p><strong>Price:</strong> the pool is a queue, so slow queries make other callers wait and time out.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A new connection needs a TCP handshake, usually a TLS handshake, and authentication. The database also keeps memory and often a thread or a process for every open connection. So it sets a maximum, and many active connections compete for the same CPU, disk and locks.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>pool = open 20 connections
+
+on request:
+  conn = pool.borrow(wait at most 1 s)
+  try:     conn.query(...)
+  finally: pool.return(conn)</code></pre>
+<p>Size the pool from measurements, not from the number of requests. A small pool often gives more throughput than a large one. Keep the sum over all instances below the database limit, with room for admin and migration tools.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Waiting:</strong> when all connections are busy, requests queue in your service.</li>
+<li><strong>Tuning:</strong> pool size, borrow timeout, maximum lifetime and validation.</li>
+<li><strong>Hidden state:</strong> session settings or an open transaction can leak to the next borrower if the pool does not reset them.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A short script or a batch job with one thread needs one connection, not a pool.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>External pooler:</strong> a proxy shares a few database connections between many instances or short-lived functions.</li>
+<li><strong>Shorter transactions:</strong> do not hold a connection while you call another service.</li>
+<li><strong>Query timeout:</strong> one slow query cannot hold a connection forever.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The pool has 20 connections and each request holds one for 50 ms. About how many requests per second can one instance serve, and what happens above that?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

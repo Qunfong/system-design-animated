@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Circuit breaker · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Circuit breaker</h1>
+<p class="lead">An optional recommendations service dies, and the whole page becomes slow.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> calls to a broken service slow down everything that depends on it.</p>
+<p><strong>Fix, circuit breaker:</strong> after too many failures stop calling, answer with a fallback, and test again later.</p>
+<p><strong>Price:</strong> users get a reduced answer, and the thresholds need tuning.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>When a dependency is clearly broken, calling it again only spends your time and keeps it under load while it tries to restart.</p>
+<p>A timeout limits how long one call waits. It does not stop the next thousand calls from waiting just as long.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>call():
+    if breaker is open:
+        if opened less than 30 s ago: return fallback
+        breaker = half-open
+
+    if breaker is half-open and a probe is running:
+        return fallback
+
+    result = dependency.call(timeout)
+    if success:
+        breaker = closed
+        return result
+
+    record failure
+    if breaker is half-open or over 50% of at least 20 calls failed:
+        breaker = open
+    return fallback</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Reduced answers:</strong> the fallback must be honest. An empty list is fine, an invented price is not.</li>
+<li><strong>Tuning:</strong> a sensitive breaker opens on a small blip, a slow one opens too late.</li>
+<li><strong>Per instance:</strong> each server usually learns about the outage on its own.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Skip it when there is no sensible fallback and failing is the only option anyway, or when traffic is too low to judge a failure rate.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Asynchronous loading:</strong> let the page fetch the optional part separately.</li>
+<li><strong>Bulkhead:</strong> limit how many threads one dependency may use.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Why does the half-open state let only one call through instead of all of them?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

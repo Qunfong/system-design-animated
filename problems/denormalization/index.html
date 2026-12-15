@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Denormalization · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Denormalization</h1>
+<p class="lead">The page that users open most joins four tables every time.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a frequent read repeats the same joins over hundreds of rows.</p>
+<p><strong>Fix, denormalization:</strong> store the values the page needs together, and write them when the data changes.</p>
+<p><strong>Price:</strong> more storage, slower writes, and copies that you must keep in sync.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A normalized schema stores each fact once, which keeps writes simple and correct. The read pays for it: it collects the facts again on every request.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>place order:
+  begin
+    insert into orders, order_items
+    insert into order_list (order_id, customer_id, customer_name, product_names, total)
+  commit
+
+page:
+  select * from order_list
+  order by order_id desc limit 50
+
+rename customer:
+  update customers, then update order_list in batches</code></pre>
+<p>Index the list table by order id for this query, and by customer id for the rename. Keep the normalized tables as the source of truth, so you can rebuild the copy. An update in batches or through events means readers see old values for a while.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Writes:</strong> every change now has more rows to update.</li>
+<li><strong>Correctness:</strong> each path that changes the source must update the copy. Compare the two regularly.</li>
+<li><strong>Change:</strong> a new column on the page needs a backfill.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>When the data changes more often than it is read, or when an index already makes the join fast enough. Measure the query plan first.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Better indexes:</strong> often enough, with no copied data.</li>
+<li><strong>Materialized view:</strong> the database builds the copy, but check how and when it refreshes.</li>
+<li><strong>Cache the response:</strong> no schema change, but the first read is still slow.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The list stores product names. The shop renames a product. Should old orders show the new name?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

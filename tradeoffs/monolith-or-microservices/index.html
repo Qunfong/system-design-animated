@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modular monolith or microservices · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<a href="../../index.html">All components</a>
+<h1 id="content">Modular monolith or microservices</h1>
+<p class="lead">Do teams need to release separately?</p>
+<figure data-diagram></figure>
+<div class="compare" tabindex="0" role="region" aria-label="Comparison table">
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Modular monolith</th><th scope="col">Microservices</th></tr></thead>
+<tbody>
+<tr><th scope="row">Release</th><td>one unit</td><td>each service on its own</td></tr>
+<tr><th scope="row">Calls between modules</th><td>in memory</td><td>over a network that can fail</td></tr>
+<tr><th scope="row">Transactions</th><td>one database can cover them</td><td>sagas and outboxes</td></tr>
+<tr><th scope="row">Operations</th><td>one thing to run</td><td>many things to run and trace</td></tr>
+</tbody>
+</table>
+</div>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p>Start with clear modules in one deployment, and split when teams or load force it.</p>
+</details>
+<details>
+<summary>Choose modular monolith when</summary>
+<ul>
+<li>One or a few teams.</li>
+<li>The domain boundaries are still moving.</li>
+</ul>
+</details>
+<details>
+<summary>Choose microservices when</summary>
+<ul>
+<li>Many teams block each other on releases.</li>
+<li>One part needs very different scaling or reliability.</li>
+</ul>
+</details>
+<details>
+<summary>Common mistake</summary>
+<p>Splitting into services that share a database or must be released together. That is a monolith with network failures added.</p>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Which signal in your own team's work would justify splitting off one service, and which one would you pick?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

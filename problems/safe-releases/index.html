@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canary releases · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Canary releases</h1>
+<p class="lead">A new version is ready. Try it on a few users before you give it to everyone.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Goal:</strong> learn how a new version behaves on real traffic while few users depend on it.</p>
+<p><strong>Canary release:</strong> give a small share of traffic to the new version and watch before continuing.</p>
+<p><strong>Price:</strong> slower releases, and versions that must be compatible with each other.</p>
+</details>
+<details>
+<summary>Why do it</summary>
+<p>Testing cannot catch everything. The question is how many users a mistake reaches, and how fast you can take it back.</p>
+<p>Rolling back code takes minutes. Rolling back a destructive database change can be impossible.</p>
+</details>
+<details>
+<summary>How it works</summary>
+<pre><code>release(version):
+    for share in [5%, 25%, 100%]:
+        route share of traffic to version
+        watch errors and latency for a while
+        if clearly worse than the old version:
+            route 0% to version
+            stop
+
+database changes:
+    add new column  -&gt;  write both  -&gt;  move old data
+    -&gt;  read new    -&gt;  remove old column in a later release</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Two versions at once:</strong> data and messages must be readable by both.</li>
+<li><strong>Signal:</strong> with little traffic, 5% shows nothing.</li>
+<li><strong>Slower changes:</strong> a column rename becomes several releases.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A small internal tool with a quiet moment and a quick rollback can simply be replaced.</p>
+</details>
+<details>
+<summary>Related techniques</summary>
+<ul>
+<li><strong>Blue-green:</strong> two full environments and one switch; fast to revert, but everyone moves at once.</li>
+<li><strong>Feature flags:</strong> ship the code switched off and turn it on separately.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Version 2 renames a column in one migration. Why does a rollback now fail?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

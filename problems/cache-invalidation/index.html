@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache invalidation · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Cache invalidation</h1>
+<p class="lead">The price changed in the database, but shoppers keep seeing the old one.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> the cache keeps a value the database no longer has.</p>
+<p><strong>Fix, delete on write:</strong> remove the key after saving, and let every entry expire as a safety net.</p>
+<p><strong>Price:</strong> an extra miss after each write, and a small window where old data survives.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A cache is a second copy of the truth. Every write now has to reach two places, and nothing forces that to happen.</p>
+<p>The race: a reader misses and loads the old price. A writer saves the new price and deletes the key. Only then does the reader store the old price, which now stays until it expires.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>write(key, value):
+    database.save(key, value)
+    cache.delete(key)          # delete, do not set
+
+read(key):
+    value = cache.get(key)
+    if value is missing:
+        value = database.load(key)
+        cache.put(key, value, ttl)
+    return value</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Stale window:</strong> readers can see old data until the delete or the expiry.</li>
+<li><strong>Failed delete:</strong> if it is lost, only the TTL saves you.</li>
+<li><strong>Extra load:</strong> a hot key deleted often brings back the thundering herd.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not cache what must be exact at the moment of use, such as the amount you actually charge. Read that from the database.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Versioned writes:</strong> store a version and refuse to overwrite a newer one.</li>
+<li><strong>Change data capture:</strong> delete keys from the database's change log.</li>
+<li><strong>Write-through:</strong> update the cache as part of every write.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Why delete the key instead of writing the new value into the cache? Think of two writers at the same time.</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

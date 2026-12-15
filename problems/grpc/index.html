@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gRPC · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">gRPC</h1>
+<p class="lead">Two services talk a lot, and much of the time goes into text and waiting.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> verbose text messages and one request at a time per connection.</p>
+<p><strong>Fix, gRPC:</strong> a binary protocol with a shared contract, multiplexed over HTTP/2.</p>
+<p><strong>Price:</strong> not readable by eye, extra tooling, and per-request load balancing is needed.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>JSON repeats every field name in every message. HTTP/1.1 cannot mix several responses on one connection, so calls queue or need many connections.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>contract (.proto)  -&gt;  generate client and server code
+client: stub.Check(item, deadline=200 ms)
+changing it: add new field numbers, never reuse old ones</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Debugging:</strong> you need tools to read the messages.</li>
+<li><strong>Reach:</strong> browsers need a proxy.</li>
+<li><strong>Balancing:</strong> connection-level balancers are not enough.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A public API for unknown clients: plain HTTP with JSON is easier to adopt.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>HTTP/2 with JSON:</strong> multiplexing without a new format.</li>
+<li><strong>Batch endpoint:</strong> one call for many items.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You add a second instance and it receives no traffic. Why?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

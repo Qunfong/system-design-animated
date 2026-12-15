@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API gateway · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">API gateway</h1>
+<p class="lead">One screen of the app needs six calls to six services.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> clients are tied to many internal services.</p>
+<p><strong>Fix, API gateway:</strong> one entry point that routes, authenticates and combines.</p>
+<p><strong>Price:</strong> an extra hop, a critical component and a tempting place for business rules.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>When clients talk to every service, they need to know your internal layout. Every split or rename then forces a client release, and each service repeats the same entry checks.</p>
+<p>Calls over a mobile network are far more expensive than calls between your own services. Combining on the server side moves the chatter to the fast network.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>product_screen(request):
+    user = verify token
+    check rate limit for user
+
+    in parallel, each with a timeout:
+        product = products.get(id)
+        stock = stock.get(id)          # optional
+        reviews = reviews.get(id)      # optional
+
+    if product failed: return error
+    return product, plus whatever else answered</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Critical path:</strong> if the gateway is down, everything is down.</li>
+<li><strong>Shared bottleneck:</strong> teams queue to change it.</li>
+<li><strong>Logic creep:</strong> business rules in the gateway recreate the monolith in the worst place.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>With one application and one client, a gateway adds a hop and solves nothing.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Backend for frontend:</strong> a separate entry layer per client type, owned by that team.</li>
+<li><strong>Plain reverse proxy:</strong> routing and TLS only, without combining.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Services trust whatever the gateway says. An attacker reaches a service directly. What goes wrong, and what should the service still check?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

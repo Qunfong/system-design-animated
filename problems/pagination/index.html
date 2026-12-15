@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pagination · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Pagination: offset or cursor</h1>
+<p class="lead">The first page loads at once, and page 5,000 takes seconds and shows the same order twice.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> offset pagination reads all skipped rows, and new or deleted rows shift the pages.</p>
+<p><strong>Fix, cursor pagination:</strong> ask for the rows after the last one you saw, using an index on the sort key.</p>
+<p><strong>Price:</strong> no jump to an arbitrary page, and one index for each supported sort order.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>OFFSET counts rows, it does not find them. The database walks the result from the start and throws away everything before the page. The number also describes a position, not a row, so an insert or a delete in front of you changes what that position holds.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<p>The cursor holds the sort key of the last row. Make the key unique, for example the creation time plus the id. The API returns it as an opaque string.</p>
+<pre><code>page(cursor, size):
+    (time, id) = decode(cursor)
+    rows = select * from orders
+           where (created_at, id) &lt; (time, id)
+           order by created_at desc, id desc
+           limit size + 1
+    next = rows has more than size
+           ? encode(sort key of row number size)
+           : none
+    return first size rows, next</code></pre>
+<p>The pictures use <code>id</code> alone. That is enough when ids grow with time, so id order is also time order. When you sort by a column that is not unique, such as created_at, you need the pair above.</p>
+<p>The first page runs the same query without the where clause. Check the query plan: some databases use the index better when the row comparison is written as two conditions.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Navigation:</strong> next and previous work, page numbers do not.</li>
+<li><strong>Sorting:</strong> each order needs a matching index and its own cursor content.</li>
+<li><strong>Changing rows:</strong> if the sort key of a row is updated while a client pages, that row can still be missed or seen again.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Small lists that rarely change, such as an admin table with a few hundred rows. Page numbers are simpler there and users can jump around.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Cap the offset:</strong> allow only the first pages and ask the user to filter.</li>
+<li><strong>Snapshot:</strong> save the result ids of one search, then page through that list.</li>
+<li><strong>Export job:</strong> for clients that want everything, produce one file in the background.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The list is sorted by creation time only, and 50 orders from one import share the same time. What does a client see with a page size of 20?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

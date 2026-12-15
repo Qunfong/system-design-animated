@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consensus · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Consensus</h1>
+<p class="lead">The leader confirms a write, crashes, and the new leader has never heard of it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one copy of the data is a single point of failure, and copies made after the ok can lose confirmed writes.</p>
+<p><strong>Fix, quorum commit as in Raft:</strong> the leader confirms a write only after a majority has it in its log, and only a node with an up to date log can become leader.</p>
+<p><strong>Price:</strong> every write costs a round trip to the majority, and without a majority there are no writes.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>With asynchronous replication the client hears ok while the data exists on one machine only. Any two majorities of a cluster share at least one node. A candidate needs the votes of a majority, and nodes refuse a candidate whose log is behind theirs. So a node that misses a committed entry cannot win an election.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>leader, on write:
+  append (term, command) to own log, sync to disk
+  send entry to all followers
+  when a majority has it on disk:
+      commitIndex = entry.index
+      apply to state machine, answer the client
+
+follower, on vote request:
+  grant only if the term is new enough,
+  it has not voted for another node in this term,
+  and the candidate log is at least as up to date as mine</code></pre>
+<p>A follower also checks that the entry before the new one matches, and otherwise the leader sends older entries first. A leader counts replicas only for entries of its own term; older entries become committed with them.</p>
+<p>The leader tells followers how far the log is committed in its next messages. Election timeouts are randomized, so two nodes rarely start an election at the same moment.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Latency:</strong> a disk sync and a round trip to the slowest node of the fastest majority.</li>
+<li><strong>Nodes:</strong> 3 nodes survive 1 failure, 5 survive 2. More nodes make each write wait for more acks.</li>
+<li><strong>Availability:</strong> a timeout does not say whether the write was applied, so clients retry with a request id.</li>
+<li><strong>Reads:</strong> a leader must confirm it is still the leader, or a read can be stale.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Data that may be lost or recomputed, such as a cache or metrics samples. Do not write your own implementation: use a database or coordination service that has one.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Synchronous standby:</strong> wait for one replica; failover still needs someone to decide, safely.</li>
+<li><strong>Leaderless quorums:</strong> write to W and read from R of N nodes with W + R &gt; N; this alone does not give one agreed order of writes.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You grow a cluster from 3 to 4 nodes. How many failures does it survive now?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transactional outbox · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Transactional outbox</h1>
+<p class="lead">The order is saved, but the warehouse never hears about it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> the row is saved but the event is lost.</p>
+<p><strong>Fix, outbox:</strong> store the event next to the row in the same transaction, and let a relay publish it.</p>
+<p><strong>Price:</strong> a relay to run, a little delay and possible duplicates.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Saving to a database and publishing to a broker are two separate writes. No single transaction covers both, so a crash between them leaves the two systems disagreeing.</p>
+<p>Publishing first does not help: then a failed save leaves an event for an order that does not exist.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>place(order):
+    in one transaction:
+        save order
+        save event in outbox
+
+relay, forever:
+    for event in unsent events, oldest first:
+        broker.publish(event)      # may repeat after a crash
+        mark event as sent</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Duplicates:</strong> a crash after publishing sends the event again.</li>
+<li><strong>Delay:</strong> events leave when the relay picks them up.</li>
+<li><strong>Housekeeping:</strong> the outbox table grows and needs cleaning, and the relay needs monitoring.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If losing an occasional event does no harm, such as usage statistics, publish directly and keep it simple.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Change data capture:</strong> publish from the database's own change log.</li>
+<li><strong>Reconciliation:</strong> compare both sides regularly and repair the gaps.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Two instances run the relay. What can go wrong with duplicates and with ordering?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

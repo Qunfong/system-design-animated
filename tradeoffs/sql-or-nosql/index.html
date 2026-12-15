@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SQL or NoSQL · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<a href="../../index.html">All components</a>
+<h1 id="content">SQL or NoSQL</h1>
+<p class="lead">Which queries do you need, and which guarantees?</p>
+<figure data-diagram></figure>
+<div class="compare" tabindex="0" role="region" aria-label="Comparison table">
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Relational</th><th scope="col">Key-value or document</th></tr></thead>
+<tbody>
+<tr><th scope="row">Data shape</th><td>tables with relations</td><td>records read as a whole</td></tr>
+<tr><th scope="row">Queries</th><td>flexible, decided later</td><td>designed around the key; a secondary index adds more, at a write cost</td></tr>
+<tr><th scope="row">Transactions</th><td>across many rows and tables</td><td>often limited to one item or partition</td></tr>
+<tr><th scope="row">Scaling writes</th><td>sharding takes work</td><td>partitioning is built in</td></tr>
+</tbody>
+</table>
+</div>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p>Start relational, and move a specific workload elsewhere when you can name the limit you hit.</p>
+</details>
+<details>
+<summary>Choose relational when</summary>
+<ul>
+<li>The data is related and you will ask new questions of it.</li>
+<li>Money, stock or anything that needs multi-row guarantees.</li>
+</ul>
+</details>
+<details>
+<summary>Choose key-value or document when</summary>
+<ul>
+<li>Access is almost always by one key, at very large volume.</li>
+<li>Records are self-contained and differ in shape.</li>
+</ul>
+</details>
+<details>
+<summary>Common mistake</summary>
+<p>Choosing a store for scale you do not have, then rebuilding joins and transactions in application code.</p>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Which two facts about your traffic would convince you that one relational database is no longer enough?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

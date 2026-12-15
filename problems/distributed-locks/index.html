@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distributed locks · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Distributed locks</h1>
+<p class="lead">You take a lock, you still believe you hold it, and another worker already has it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> workers that change the same data overwrite each other, and a lock held by a dead worker blocks everyone.</p>
+<p><strong>Fix, expiring lock with a fencing token:</strong> the lock expires by itself and every grant carries a higher number that storage checks.</p>
+<p><strong>Price:</strong> a lock service to run, and storage that must understand the token.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An expiry is a guess about time. A garbage collection pause, a stalled virtual machine or a slow network can last longer than the TTL. The worker gets no signal, so only the receiver of the write can stop it.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>lock, token = locks.acquire("sku-42", ttl = 10s)
+stock = storage.read("sku-42", token)
+storage.write("sku-42", stock - 1, token)
+locks.release(lock)
+
+storage, atomically, on read and write:
+  if token &lt; highestToken: reject
+  highestToken = token</code></pre>
+<p>The new holder shows its token already with the read. From then on a late write of the old holder cannot slip in between its read and its write.</p>
+<p>The token must only ever grow, so it has to come from a lock service that survives failover, such as one built on consensus. A random lock value does not do this.</p>
+<p>Release checks the owner: a late worker must not release the lock of the next one.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Latency:</strong> extra round trips to acquire and release.</li>
+<li><strong>Waiting:</strong> after a crash the work is blocked until the TTL ends.</li>
+<li><strong>Coverage:</strong> an external API that ignores tokens is not protected.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>When the data store can decide by itself, which is simpler and safe:</p>
+<pre><code>update stock set count = count - 1
+where sku = 'sku-42' and count &gt; 0</code></pre>
+<p>A lock without fencing is fine when a double run only wastes work.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Optimistic locking:</strong> write only if the version is still the one you read, else retry.</li>
+<li><strong>Single writer per key:</strong> route all changes of one key to one partition of a queue.</li>
+<li><strong>Idempotency key:</strong> makes a repeated action harmless.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The worker renews its lock from a background thread every few seconds. Which failure does that still not cover?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

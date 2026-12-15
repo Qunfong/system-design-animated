@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Load balancing · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Load balancing</h1>
+<p class="lead">Two servers, one balancer, and still one server does all the work.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> connections are spread once, and then the traffic sticks.</p>
+<p><strong>Fix, per request balancing:</strong> choose a server for every request, or close connections after a while.</p>
+<p><strong>Price:</strong> a smarter balancer that does more work per request.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Adding servers only helps if work reaches them. Protocols such as HTTP/2 and gRPC send many requests over one long connection, so balancing connections does not balance work.</p>
+<p>A balancer that works on connections makes one decision when the connection opens. A server that joins later only receives new connections, and there may be hardly any.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>pick_server(request):
+    healthy = servers that passed the last checks
+    if healthy is empty:
+        healthy = all servers      # better to try than refuse everything
+    a, b = two random healthy servers
+    return the one with fewer requests in flight</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Work in the balancer:</strong> reading requests costs more than forwarding bytes.</li>
+<li><strong>Health checks:</strong> too strict and a slow moment empties the pool.</li>
+<li><strong>Another part:</strong> the balancer itself must not be a single point of failure.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Short connections with requests of about equal cost are balanced well enough by plain round robin.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Maximum connection age:</strong> force clients to reconnect now and then.</li>
+<li><strong>Client-side balancing:</strong> the caller knows the servers and picks one itself.</li>
+<li><strong>Slow start:</strong> give a new server traffic gradually.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A health check calls the database. The database slows down. What does your balancer do, and what happens next?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

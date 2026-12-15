@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Health checks · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Health checks</h1>
+<p class="lead">One instance hangs, its process is still running, and half of your requests time out.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a running process is not the same as a working one, and a load balancer cannot see the difference by itself.</p>
+<p><strong>Fix, readiness and liveness checks:</strong> readiness decides whether an instance gets traffic, liveness decides whether it is restarted.</p>
+<p><strong>Price:</strong> a badly chosen check turns a small fault into a full outage.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A deadlock, an exhausted thread pool or an endless garbage collection leaves the process alive and the port open. Only a request that must be answered shows the problem.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>GET /live    200 if the process can still make progress
+             fail: restart the instance
+GET /ready   200 if this instance can serve requests now
+             fail: take it out of rotation, do not restart
+
+probe every 5s, timeout 1s
+3 failures: out      2 successes: back in
+
+on shutdown: fail /ready first, finish open requests, then exit</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Detection delay:</strong> interval times failure threshold before the instance is removed.</li>
+<li><strong>Capacity:</strong> the remaining instances must carry the full load, or they fall over next.</li>
+<li><strong>Tuning:</strong> a slow start needs a startup probe or grace period, or liveness restarts it again and again.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not put shared dependencies into liveness: restarting your service does not repair a database. Keep a database that all instances share out of readiness too: when it is slow, every instance reports not ready, the load balancer has nothing left to send to, and a partial outage becomes a full one. Check only what this instance alone controls, and let requests fail with a clear error or use a fallback.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Passive checks:</strong> the load balancer ejects an instance after errors on real requests.</li>
+<li><strong>Fail open:</strong> if every instance looks unhealthy, send traffic to all of them anyway.</li>
+<li><strong>Circuit breaker:</strong> handles a failing dependency inside the caller.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Under peak load the probes start to time out. What happens next if the same check is used for liveness?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

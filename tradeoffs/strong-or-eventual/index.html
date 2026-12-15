@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strong or eventual consistency · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<a href="../../index.html">All components</a>
+<h1 id="content">Strong or eventual consistency</h1>
+<p class="lead">What happens if someone reads old data?</p>
+<figure data-diagram></figure>
+<div class="compare" tabindex="0" role="region" aria-label="Comparison table">
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Strong</th><th scope="col">Eventual</th></tr></thead>
+<tbody>
+<tr><th scope="row">A read returns</th><td>the latest confirmed write, from a leader that checked its lease or a quorum</td><td>possibly an older value</td></tr>
+<tr><th scope="row">Latency</th><td>waits for agreement</td><td>answers from the nearest copy</td></tr>
+<tr><th scope="row">Network split</th><td>refuses some requests</td><td>keeps answering, reconciles later</td></tr>
+<tr><th scope="row">Code</th><td>simpler to reason about</td><td>must handle old and conflicting values</td></tr>
+</tbody>
+</table>
+</div>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p>Decide per piece of data, not per system.</p>
+</details>
+<details>
+<summary>Choose strong when</summary>
+<ul>
+<li>Acting on old data costs money or safety, such as balances or the last item.</li>
+<li>A uniqueness rule must hold.</li>
+</ul>
+</details>
+<details>
+<summary>Choose eventual when</summary>
+<ul>
+<li>A short delay is harmless, such as likes or search results.</li>
+<li>Staying available matters more than being current.</li>
+</ul>
+</details>
+<details>
+<summary>Common mistake</summary>
+<p>Calling the whole system eventually consistent without saying how long eventual is, or what the user sees meanwhile.</p>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Name one value in a webshop for each column, and say what goes wrong if you swap them.</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

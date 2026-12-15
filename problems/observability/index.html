@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observability and SLOs · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Observability and SLOs</h1>
+<p class="lead">Every dashboard is green, and customers cannot check out.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> you measure the machines, not what users experience.</p>
+<p><strong>Fix, objectives and alerts:</strong> measure successful user actions, set a target and alert when the margin burns up.</p>
+<p><strong>Price:</strong> instrumentation, data storage and someone who owns the target.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Server graphs describe machines. Customers care whether their action worked. You can have perfect machines and a broken product.</p>
+<p>A target of 99.9% over 30 days allows about 43 minutes of full failure. That margin tells you when to wake someone and when to keep releasing.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>good = orders that succeeded within 2 s
+total = all valid order attempts
+ratio = good / total
+
+objective: ratio &gt;= 99.9% over 30 days
+budget: 0.1% of attempts may fail
+
+alert when the budget is burning many times too fast
+every request carries one trace id through all services</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Volume:</strong> logs and traces get expensive, so sample.</li>
+<li><strong>Cardinality:</strong> a metric per user id can overwhelm the metrics system.</li>
+<li><strong>Alert fatigue:</strong> an alert nobody acts on trains people to ignore the next one.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A throwaway prototype needs logs and little else. Objectives start to matter when somebody depends on the system.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Synthetic checks:</strong> place a test order every minute.</li>
+<li><strong>Four signals:</strong> latency, traffic, errors and saturation for every service.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Average response time is 200 ms and users call the site slow. What do you look at instead of the average?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

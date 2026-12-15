@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCP vs UDP · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">TCP vs UDP</h1>
+<p class="lead">One lost packet, and the whole voice call freezes for a moment.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> TCP delivers bytes in order, so one lost packet delays all data behind it.</p>
+<p><strong>Fix, UDP for live data:</strong> send each frame as its own datagram and skip what arrives too late.</p>
+<p><strong>Price:</strong> delivery, ordering and congestion control become the job of your application or of a library.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A TCP connection is one ordered byte stream. When a segment is missing, the receiver keeps the later ones in its buffer and does not give them to the application. The sender needs at least one more round trip to learn about the loss and send the segment again. For a file that wait is fine. For a live call, late audio is as useless as lost audio.</p>
+<p>The numbers in the picture assume a 100 ms round trip, one frame every 20 ms and fast retransmit after three duplicate ACKs: frame 2 reaches the player about 210 ms after it was sent, not 50 ms. If the lost packet is the last one, no duplicate ACKs follow and the sender waits for the retransmission timeout. That wait is often 200 ms or more, so it is slower.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>sender, every 20 ms:
+    send datagram(sequence, timestamp, audio)
+
+receiver:
+    put each datagram into a jitter buffer, sorted by sequence
+    when it is time to play frame n:
+        if frame n is there:  play it
+        else:                 hide the gap and continue
+    report loss to the sender, which lowers the bitrate</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Your own protocol:</strong> sequence numbers, a jitter buffer and loss handling.</li>
+<li><strong>Congestion control:</strong> UDP never slows down by itself. A sender that ignores loss harms itself and others.</li>
+<li><strong>Network limits:</strong> some networks block UDP, and large datagrams get fragmented.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Anything where every byte has to arrive: APIs, file transfer, database connections, payments. TCP already does the hard work there.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>QUIC:</strong> reliable streams on top of UDP. A lost packet blocks only the streams whose data it carried, not the whole connection.</li>
+<li><strong>RTP or WebRTC:</strong> ready-made media transport, so you do not write the protocol yourself.</li>
+<li><strong>Several TCP connections:</strong> a loss stalls only one of them, at the cost of more handshakes and state.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>HTTP/2 sends many requests over one TCP connection. What happens to all of them when one packet is lost, and why does HTTP/3 behave differently?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

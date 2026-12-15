@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoscaling · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Autoscaling</h1>
+<p class="lead">Your fleet has one size, and your traffic does not.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a fixed number of instances is too small at the peak and too expensive the rest of the time.</p>
+<p><strong>Fix, autoscaling:</strong> let a controller change the number of instances to keep a load metric near a target.</p>
+<p><strong>Price:</strong> capacity arrives late, and more instances press harder on shared dependencies.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Demand changes by the hour and by the event. Sizing for the peak pays for idle machines, and sizing for the average fails at the peak.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>every few seconds:
+  desired = ceil(current * metric / target)
+  desired = clamp(desired, min, max)
+  if desired &gt; current: add instances now
+  if desired &lt; current for the whole window:
+      drain, then remove instances</code></pre>
+<p>Pick a metric that grows with demand and falls when you add instances: CPU for compute work, requests in flight per instance, or queue depth per worker.</p>
+<p>CPU cannot show more than 100%, so a saturated fleet hides the real load. One step may be too small, and the controller needs several rounds. Requests in flight or queue depth do not saturate.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Lag:</strong> detect, start and warm up can take minutes. A lower target buys headroom.</li>
+<li><strong>Stateless instances:</strong> sessions and files have to live elsewhere.</li>
+<li><strong>Clean shutdown:</strong> stop new requests, finish the running ones, then exit.</li>
+<li><strong>Dependencies:</strong> size connection pools for the maximum fleet, or put a connection pooler in front of the database.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Steady load, stateful nodes that are slow to rebalance, or a bottleneck behind the service. More instances do not make a full database faster.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Scheduled scaling:</strong> add capacity before a known peak.</li>
+<li><strong>Load shedding:</strong> reject some requests quickly while capacity is on its way.</li>
+<li><strong>Queue the work:</strong> absorb the burst and process it later.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Ten instances run at 90% CPU and the target is 60%. How many does the rule ask for, and how many connections must the database accept if each instance opens 25?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

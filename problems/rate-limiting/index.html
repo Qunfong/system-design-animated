@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rate limiting · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Rate limiting</h1>
+<p class="lead">One script sends thousands of requests, and normal users cannot get in.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one client can use all capacity.</p>
+<p><strong>Fix, rate limiting:</strong> give each client a budget and refuse what is over it.</p>
+<p><strong>Price:</strong> state to keep per client, and some honest requests refused.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Capacity is shared. Without a limit, the client that asks most gets most, whether that is a bug, a scraper or an attack.</p>
+<p>The server cannot tell a runaway loop from real demand by looking at one request. It has to count.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>allow(client):
+    bucket = bucket for client
+    bucket.tokens = min(capacity,
+                        bucket.tokens + seconds since last * refill rate)
+    if bucket.tokens &lt; 1:
+        return 429, retry after a while
+    bucket.tokens -= 1
+    return allowed</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Counting across servers:</strong> ten gateways each allowing 50 per second allow up to 500. A shared counter is exact but adds a call and a new thing that can fail.</li>
+<li><strong>Choosing the key:</strong> limiting by IP address punishes everyone behind one office connection.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>An internal service with one known caller often needs backpressure instead: tell the caller to slow down rather than give it a quota.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Quotas:</strong> daily or monthly limits for paying customers.</li>
+<li><strong>Load shedding:</strong> when overloaded anyway, drop the least important work first.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The shared counter store is down. Do you let all requests through or none, and what decides that?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bloom filter · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Bloom filter</h1>
+<p class="lead">Most of your lookups are for keys that do not exist, and each one still reads the database.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a lookup for a missing key does the full read just to learn that there is nothing.</p>
+<p><strong>Fix, Bloom filter:</strong> keep a small bit array in memory that answers "definitely not here" or "maybe here".</p>
+<p><strong>Price:</strong> some false positives, no deletes, and one more structure to keep in sync.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A cache does not help much here: it holds values that exist. Random or hostile keys miss every time. An exact set of all keys would answer the question, but it can be too large for memory.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>add(key):
+  for i in 1..k: bits[hash_i(key) mod m] = 1
+
+mightContain(key):
+  for i in 1..k:
+    if bits[hash_i(key) mod m] == 0: return false
+  return true
+
+find(key):
+  if not mightContain(key): return none
+  return database.read(key)</code></pre>
+<p>A "no" is always correct, as long as every stored key was added. With about 10 bits per key and 7 hashes, around 1 in 100 missing keys gets a "maybe". For 100 million keys that is about 125 MB. The picture uses 16 bits and 3 hashes only to stay readable.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>False positives:</strong> a share of missing keys still reads the database.</li>
+<li><strong>Sizing:</strong> you choose the size for an expected number of keys, and a larger set needs a rebuild.</li>
+<li><strong>Sync:</strong> add the key to the filter before readers can ask for it, and reload or rebuild the filter after a restart.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>When almost every lookup finds something, the filter only adds work. It is also the wrong tool when the answer must be exact, or when you need range queries.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Cache the "not found":</strong> good when the same missing keys repeat.</li>
+<li><strong>Counting Bloom filter or cuckoo filter:</strong> supports deletes, with more memory or more complexity.</li>
+<li><strong>Exact set in memory:</strong> simple, when the keys are few.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The service has five instances, each with its own filter. A user signs up on one of them. What can the other four answer, and how would you prevent it?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

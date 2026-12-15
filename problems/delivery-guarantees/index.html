@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Queues and delivery guarantees · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Queues and delivery guarantees</h1>
+<p class="lead">One broken message keeps coming back, and everything behind it waits.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one unprocessable message is redelivered endlessly.</p>
+<p><strong>Fix, dead letter queue:</strong> limit the attempts and move the failure aside.</p>
+<p><strong>Price:</strong> set-aside messages need an owner, and order is lost.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A queue keeps a message until the consumer confirms it. That protects you from crashes, and it also means a message that always crashes the consumer is delivered forever.</p>
+<p>Confirm before processing and a crash loses the message (at most once). Confirm after processing and a crash repeats it (at least once). Most systems choose repeats, so consumers must cope with duplicates.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>consume(message):
+    if message.id already processed:
+        ack(message)
+        return
+
+    try:
+        in one transaction:
+            apply the change
+            remember message.id (unique)
+        ack(message)
+    on failure:
+        if message.attempts &gt;= 3: move to dead letters
+        else: retry later with backoff</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Manual work:</strong> a dead letter queue nobody watches is silent data loss.</li>
+<li><strong>Ordering:</strong> later messages overtake the one you set aside.</li>
+<li><strong>Deduplication:</strong> remembering processed ids needs storage and cleanup.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If every message must be applied strictly in order, such as a ledger, skipping one is worse than stopping. Stop and alert instead.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Validate at the door:</strong> reject malformed messages before they are queued.</li>
+<li><strong>Delayed retry queue:</strong> retry temporary failures without blocking the main queue.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your consumer sends an email, then crashes before confirming. What happens, and why does remembering the message id not fully solve it?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

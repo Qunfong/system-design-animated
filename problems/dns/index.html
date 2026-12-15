@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">DNS</h1>
+<p class="lead">You move your server, and part of your users keeps going to the old one.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> DNS answers are cached, so a change does not reach everyone at once.</p>
+<p><strong>Fix, TTL planning:</strong> lower the TTL well before the change and keep the old server running until it is quiet.</p>
+<p><strong>Price:</strong> more lookups while the TTL is low, and two servers for a while.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Caching is what makes DNS fast and robust. The TTL says how long a resolver may reuse an answer, so an old answer can live that long after your change.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>one day before:  set TTL of the record to 60
+at the switch:   change the address
+afterwards:      watch traffic on the old server
+                 when quiet: remove it, raise the TTL</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Planning:</strong> the lower TTL has to be live for as long as the old TTL before you switch.</li>
+<li><strong>Load:</strong> more queries to your name servers.</li>
+<li><strong>Stragglers:</strong> a few clients hold the old address much longer.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Traffic behind a load balancer: change the servers behind it and leave DNS alone.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Stable entry address:</strong> point the name at a load balancer once.</li>
+<li><strong>Redirect from the old server:</strong> helps browsers, not API clients.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The TTL is 24 hours and you lower it to 60 seconds. How long must you wait before switching?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

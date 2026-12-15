@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cache eviction · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Cache eviction</h1>
+<p class="lead">A report runs once, and after it the cache is full of data that nobody asks for.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> with LRU, one scan over many cold keys evicts the hot keys, and their reads fall on the database.</p>
+<p><strong>Fix, frequency-aware eviction:</strong> keep the keys that are used often, not only the ones used last.</p>
+<p><strong>Price:</strong> counters to maintain, and slower reaction when the popular keys change.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>LRU treats a key that was read once, just now, as more valuable than a key that is read all day but not in the last moment. A scan larger than the cache therefore replaces everything in it.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on hit:   count[key] += 1
+on miss, cache full:
+  victim = key with the lowest count
+  remove victim
+  insert new key with count 1
+from time to time:
+  halve all counts</code></pre>
+<p>When the cache is full of hot keys, the first scan key still evicts the coldest hot key. After that, the scan keys have the lowest counts, so they evict each other.</p>
+<p>Real caches approximate this. Some sample a few keys and evict the worst of them. Some admit a new key only when its estimated frequency is higher than the victim's (TinyLFU). Some use two LRU segments, and a key moves to the protected one only on its second use.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Memory and CPU:</strong> a counter or a sketch, updated on reads.</li>
+<li><strong>Adaptation:</strong> new popular keys need time to beat old counts.</li>
+<li><strong>Tuning:</strong> how fast counts decay depends on your traffic.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If recent data is what gets read again, such as a feed or an active session, and you have no large scans, LRU is simple and good.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Bypass the cache:</strong> the report reads without filling it. The simplest fix when you control the job.</li>
+<li><strong>Separate cache or replica:</strong> batch work does not share space with user traffic.</li>
+<li><strong>More memory:</strong> helps only while the scanned data and the hot data both fit.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A cache holds 1,000 entries and a loop reads 1,001 keys in the same order, again and again. What is the hit rate with strict LRU?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

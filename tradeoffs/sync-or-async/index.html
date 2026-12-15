@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synchronous or asynchronous · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<a href="../../index.html">All components</a>
+<h1 id="content">Synchronous or asynchronous</h1>
+<p class="lead">Does the caller need the answer now?</p>
+<figure data-diagram></figure>
+<div class="compare" tabindex="0" role="region" aria-label="Comparison table">
+<table>
+<thead><tr><th scope="col"></th><th scope="col">Synchronous</th><th scope="col">Asynchronous</th></tr></thead>
+<tbody>
+<tr><th scope="row">The caller</th><td>waits for the result</td><td>hands off the work and continues</td></tr>
+<tr><th scope="row">Receiver is down</th><td>the caller fails too</td><td>the work waits in a queue</td></tr>
+<tr><th scope="row">The user sees</th><td>the outcome</td><td>“we are working on it”</td></tr>
+<tr><th scope="row">Finding faults</th><td>one call chain</td><td>follow a message across systems</td></tr>
+</tbody>
+</table>
+</div>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p>Use synchronous calls when the next step depends on the answer, asynchronous messages when it only has to happen eventually.</p>
+</details>
+<details>
+<summary>Choose synchronous when</summary>
+<ul>
+<li>The user cannot continue without the result, such as a login.</li>
+<li>The action is quick and the receiver is reliable.</li>
+</ul>
+</details>
+<details>
+<summary>Choose asynchronous when</summary>
+<ul>
+<li>The work is slow or bursty, such as reports and emails.</li>
+<li>The receiver may be down without stopping your flow.</li>
+</ul>
+</details>
+<details>
+<summary>Common mistake</summary>
+<p>Putting a queue between two services and then waiting for the reply. You now have the coupling of a call and the complexity of messaging.</p>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>An order is placed. Which of these must be synchronous: take payment, send a confirmation email, update statistics?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token auth · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Sessions or signed tokens</h1>
+<p class="lead">You stop looking up sessions on every request, and then you cannot sign a banned user out.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> with server-side sessions every request depends on one shared store.</p>
+<p><strong>Fix, signed tokens:</strong> the API verifies the token itself, with a short lifetime and a revocable refresh token.</p>
+<p><strong>Price:</strong> revocation is no longer immediate: an access token works until it expires.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A session id means nothing by itself, so every server has to ask the store who it belongs to. A signed token, such as a JWT, carries the answer. The signature proves who issued it and that nobody changed it. The numbers in the picture, such as 2,000 reads per second, are examples. The same property is the weakness: the server that checks it does not ask anyone whether it is still wanted.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>verify(token):
+    check signature with the issuer's public key
+    accept only the expected algorithm
+    check issuer, audience and expiry
+    return user and roles from the token
+
+refresh(refreshToken):
+    record = store.find(refreshToken)
+    if record is missing or revoked or expired: return 401
+    replace the refresh token with a new one
+    return new access token, valid 5 minutes</code></pre>
+<p>A signed JWT is encoded, not encrypted. Anyone who holds it can read it, so put no secrets in it.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Delay:</strong> bans, logouts and role changes apply when the access token expires.</li>
+<li><strong>Keys:</strong> the signing key needs protection, rotation and a way to publish the public keys.</li>
+<li><strong>Client logic:</strong> clients have to refresh in time and handle a refused refresh.</li>
+<li><strong>Size:</strong> a token is much larger than a session id and travels with every request.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>One web application with one backend, or any system where a logout has to take effect at once. A session in a fast store is simpler and gives full control.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Deny list:</strong> keep the ids of revoked tokens until they expire and check it on each request. Revocation is fast again, and so is the lookup you wanted to remove.</li>
+<li><strong>Replicated session store:</strong> keep sessions and make the store highly available.</li>
+<li><strong>Token introspection:</strong> the API asks the authorization server about an opaque token and caches the answer for a short time.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A user clicks "log out" and your app deletes the access token in the browser. Someone copied that token a minute earlier. What can they do, and for how long?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

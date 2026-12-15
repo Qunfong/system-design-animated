@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leader election · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Leader election</h1>
+<p class="lead">You run a second copy of a scheduler for availability, and now every job runs twice.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a job that must run in exactly one place has either a single point of failure or two copies doing the same work.</p>
+<p><strong>Fix, lease based election:</strong> one instance holds an expiring lease and renews it, the others wait and take over when it expires.</p>
+<p><strong>Price:</strong> a gap without a leader after a crash, and every write must be fenced because an old leader can wake up.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A silent instance can be dead, paused by garbage collection or cut off from the network. Nobody outside can tell which. So a lease can only say who is allowed to lead, not who still thinks it leads.</p>
+<p>Split brain means two instances act as leader at the same time.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>loop:
+  lease = store.acquire("billing", ttl = 10s)
+  if lease is mine:
+      db.registerEpoch(lease.epoch)
+      while lease was renewed in time:
+          db.write(invoices, epoch = lease.epoch)
+  else:
+      wait
+
+database, in one transaction:
+  if request.epoch &lt; highestEpoch: reject
+  highestEpoch = request.epoch
+  apply write</code></pre>
+<p>The lease store hands out a higher epoch with every new lease. The new leader registers its epoch before it starts working. Only from then on is a late write of the old leader rejected: before that the database cannot know that a newer leader exists.</p>
+<p>Fencing protects only systems that check the epoch. A call to an external API stays unprotected.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Failover time:</strong> up to one TTL with no leader.</li>
+<li><strong>Dependency:</strong> the lease store must be replicated with consensus, or it is the new single point of failure.</li>
+<li><strong>Fencing:</strong> the protected system has to check the epoch. A call to an external API usually cannot, so it needs an idempotency key.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the work can be split or made idempotent, run all instances. A unique constraint on customer and billing period stops duplicate invoices without any leader.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Claim each job:</strong> instances take rows from a job table with a conditional update.</li>
+<li><strong>Partitioned work:</strong> each instance owns some partitions, so there is a leader per partition.</li>
+<li><strong>Platform scheduler:</strong> let one managed scheduler trigger the job, and keep the job idempotent.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The leader checks that its lease is valid and then writes. Why is that check not enough?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disaster recovery: RPO and RTO · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Disaster recovery: RPO and RTO</h1>
+<p class="lead">A region is lost, or a bad deploy drops a table, and the team learns that the restore was never tested and takes 11 hours.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> when data or a whole region is lost, nobody knows how much data is gone or how long the recovery takes, because it was never planned or tried.</p>
+<p><strong>Fix:</strong> set two targets, RPO and RTO, choose a strategy that meets them, keep backups apart from the data, and rehearse the restore.</p>
+<p><strong>Price:</strong> a second environment for the faster strategies, plus regular drills that take engineering time.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Two numbers define the goal. <strong>RPO</strong> (recovery point objective) is how much data you may lose, measured as time: "the last 5 minutes". <strong>RTO</strong> (recovery time objective) is how long you may be down: "back within 1 hour". Both come from the business, not from the database. Ask what an hour of lost orders or an hour of downtime costs.</p>
+<p>A replica does not solve this. Replication copies every change, including the mistake. A dropped table, a bad migration or a buggy delete is applied on the replica a moment later. Replicas protect against a lost machine. Backups and point-in-time recovery protect against a lost or damaged history. They are different tools.</p>
+<p>Most teams have backups. Few have a measured restore time. A backup that has never been restored is a hope, not a backup.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Disaster recovery strategies compared"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Backup and restore</strong></td><td>Copies of data in another region. RPO is hours, RTO is hours.</td><td>Storage only. Slowest recovery, and you must rebuild the servers too.</td></tr>
+<tr><td><strong>2. Pilot light</strong></td><td>A small copy of the data is always running in a second region, the rest is switched off. RPO is minutes, RTO is tens of minutes.</td><td>A small standing bill, and the scale-up steps must be automated and tested.</td></tr>
+<tr><td><strong>3. Warm standby</strong></td><td>A full but smaller stack is running and takes traffic after a switch. RPO is seconds, RTO is minutes.</td><td>A second environment running all day, and config that must stay in sync.</td></tr>
+<tr><td><strong>4. Active-active</strong></td><td>Both regions serve users all the time. RTO and RPO are close to zero.</td><td>Highest cost, plus write conflicts or cross-region latency to design for.</td></tr>
+</tbody></table></div>
+<p>The numbers are typical, not fixed. Your own tested drill is the only real figure.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre>targets:
+  RPO = 5 minutes, RTO = 1 hour
+
+protect the data:
+  base backup every night, copied to another account and region
+  ship the write-ahead log continuously
+  restore(to = 08:59) = base backup + log replay up to 08:59
+
+on a bad change:
+  stop writes, restore into a NEW database at the last good time
+  check the data, then switch the app to it
+
+every quarter:
+  restore into a fresh environment, time it, compare with RTO</pre>
+<p>Point-in-time recovery lets you pick the moment just before the mistake. Without the log, you can only go back to the last full backup, and everything after it is lost.</p>
+<p>Restore into a new instance. That keeps the damaged one for analysis and avoids a second mistake on top of the first.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Money:</strong> warm standby and active-active pay for capacity that normally does nothing, or for cross-region traffic.</li>
+<li><strong>Drills:</strong> a restore test needs time, an empty environment and someone who owns it. Without an owner it stops after two quarters.</li>
+<li><strong>Complexity:</strong> two regions must have the same config, secrets, schema and deploy version.</li>
+<li><strong>Traps:</strong> an untested restore, backups in the same account or region as the data, and a runbook kept on the system that is down.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not buy active-active for an internal tool that can be down for a day. Match the strategy to the real RPO and RTO. If the business accepts a day of downtime, backup and restore with a tested runbook is enough, and it is the right answer.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Immutable or delayed copies:</strong> backups that cannot be changed or deleted for some time protect against a stolen account or a ransomware attack.</li>
+<li><strong>Soft delete:</strong> mark rows as deleted first and purge later, so a mistaken delete is easy to undo.</li>
+<li><strong>Game days:</strong> practise the full failover with the whole team, including the people who must reach the runbook without the primary systems.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your database has a replica in another region and a nightly backup. A migration drops a table at 14:00. What is your data loss, and what would you need to lose less?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRDTs: merge without conflicts · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">CRDTs: merge without conflicts</h1>
+<p class="lead">Two replicas accept increments while disconnected, and on reconnect one count overwrites the other.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> replicas that accept writes during a split end up with different values, and last-write-wins keeps one value and drops the other's updates.</p>
+<p><strong>Fix:</strong> use a conflict-free replicated data type (CRDT), whose merge rule gives the same result in any order, with any repeats.</p>
+<p><strong>Price:</strong> metadata that keeps growing, and no way to enforce a global rule such as "never below zero".</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An available system lets every replica accept writes during a partition. After the heal, the replicas must agree on one value. A rule like "newest timestamp wins" is simple, but it throws away real work: two concurrent increments become one.</p>
+<p>The merge must not depend on how messages arrive. Networks reorder, delay and duplicate messages, so the merge function needs three properties.</p>
+<ul>
+<li><strong>Commutative:</strong> merge(x, y) equals merge(y, x).</li>
+<li><strong>Associative:</strong> merging in any grouping gives the same result.</li>
+<li><strong>Idempotent:</strong> merge(x, x) equals x, so a repeated message does no harm.</li>
+</ul>
+<p>With these three, replicas that have seen the same updates hold the same state. This is called strong eventual convergence.</p>
+<div class="compare" tabindex="0" role="region" aria-label="CRDT types compared"><table>
+<thead><tr><th>Type</th><th>What it models</th><th>Merge rule</th><th>Caveat</th></tr></thead>
+<tbody>
+<tr><td><strong>G-counter</strong></td><td>A counter that only goes up.</td><td>Max per replica slot. The value is the sum of the slots.</td><td>No decrement. One slot per replica.</td></tr>
+<tr><td><strong>PN-counter</strong></td><td>A counter with increments and decrements.</td><td>Two G-counters, one for adds and one for subtracts. Value is the difference.</td><td>Value can go negative. Twice the slots.</td></tr>
+<tr><td><strong>G-set</strong></td><td>A set that only grows.</td><td>Union.</td><td>No removal.</td></tr>
+<tr><td><strong>OR-set</strong></td><td>A set with add and remove.</td><td>Each add gets a unique tag. A remove deletes only the tags it has seen, so a concurrent add survives.</td><td>Tags and tombstones need cleanup.</td></tr>
+<tr><td><strong>LWW register</strong></td><td>One value, such as a profile field.</td><td>Highest timestamp wins, with a tie-break such as the replica id.</td><td>Concurrent writes: one is lost. Clock skew picks wrong winners.</td></tr>
+</tbody></table></div>
+<p>The types build on each other, and each step adds a power and a cost.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From G-counter to OR-set"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td>G-counter</td><td>Safe increments on every replica.</td><td>One slot per replica.</td></tr>
+<tr><td>PN-counter</td><td>Decrements.</td><td>A second set of slots, and no lower bound.</td></tr>
+<tr><td>OR-set</td><td>Add and remove of items.</td><td>Unique tags and tombstones per item.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>G-counter, replicas A and B:
+  state: map replica -> number
+  increment at A:  state[A] = state[A] + 1
+  value:           sum of all slots
+  merge(x, y):     for each replica r: max(x[r], y[r])
+
+OR-set:
+  add(item):       store (item, new unique tag)
+  remove(item):    delete the tags seen for item at this replica
+  merge:           keep a tag if the other side also has it,
+                   or has not seen it being removed
+  concurrent add + remove: the add has a tag the remover never saw,
+                           so the add wins</code></pre>
+<p>In the picture, A counts A=3 and B counts B=3, and B also holds A=1 from before the split. The max per slot gives A=3 and B=3, so the value is 6. Merging again changes nothing.</p>
+<p>A slot is only raised by its own replica, so max never discards an increment. That is why the counter does not lose updates where last-write-wins does.</p>
+<p>State-based CRDTs send the whole state or a delta and merge it. Operation-based CRDTs send operations, and then the channel must deliver each one exactly once or the operations must be idempotent.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Metadata growth:</strong> a counter keeps a slot for every replica that ever wrote, and an OR-set keeps tombstones for removed items. Cleaning them up needs coordination, for example agreement that all replicas have seen a remove.</li>
+<li><strong>No global invariant:</strong> a CRDT converges, but it cannot stop two replicas from each spending 80 of a balance of 100. The merged balance is -60. Rules like this need a quorum, a lock or one writer.</li>
+<li><strong>LWW still loses writes:</strong> of two concurrent writes, one disappears, and clock skew can pick the older one.</li>
+<li><strong>Semantics:</strong> the merged result is correct for the type, but it may surprise users. Think of an add that wins over a remove.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the data needs a rule that holds across replicas, such as stock that must not go below zero or a unique username, use a strongly consistent store for that value. If there is a single writer per key, there is nothing to merge. Do not build your own CRDT for a complex structure such as rich text unless you can test it well. Use a proven library.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Version vectors and manual merge:</strong> detect concurrent writes and let the application or the user resolve them.</li>
+<li><strong>Quorum writes:</strong> make a majority agree, and give up availability on the minority side.</li>
+<li><strong>One writer per key:</strong> route all writes of a key to one region.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A shopping cart is an OR-set. On replica A the user removes a book while, on replica B, the same user adds the same book again. After the merge, is the book in the cart, and why?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

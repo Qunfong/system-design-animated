@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logical and vector clocks · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Logical and vector clocks</h1>
+<p class="lead">Two servers' clocks differ by 200 ms, so "last write wins" drops an update that really came later.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> physical clocks on different machines never agree exactly, so a timestamp cannot tell you which write really happened first.</p>
+<p><strong>Fix:</strong> order events by what could have influenced what, not by wall time. Use a logical counter, or a vector of counters when you must detect concurrent writes.</p>
+<p><strong>Price:</strong> more metadata per value, and a merge rule for writes that are truly concurrent.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Each machine has its own clock. NTP keeps clocks close, often within a few milliseconds, but not equal, and a clock can also jump back when it is corrected. If two writes are a few milliseconds apart on two servers, the stamps can be in the wrong order.</p>
+<p>With "last write wins" the store keeps the higher stamp. The write with the lower stamp is thrown away, and nobody gets an error.</p>
+<p>What you often need is the happens-before relation. Event a happened before event b if a and b ran on one node in that order, or if a was a message send and b its receive, or if the two are linked by a chain of such steps. Two events with no such chain are concurrent.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Physical, Lamport, vector and hybrid clocks compared"><table>
+<thead><tr><th>Clock</th><th>What it orders</th><th>Detects concurrency</th><th>Size</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td><strong>Physical</strong></td><td>Wall time, only as exact as the sync.</td><td>No, and it can give the wrong order.</td><td>One number.</td><td>Logs, expiry, last write wins.</td></tr>
+<tr><td><strong>Lamport</strong></td><td>All events in one order that respects causality (ties broken by node id).</td><td>No: a smaller counter does not mean "before".</td><td>One number.</td><td>Total order of events, ordering of messages.</td></tr>
+<tr><td><strong>Vector</strong></td><td>Causality: before, after or concurrent.</td><td>Yes.</td><td>One counter per writer.</td><td>Replicated stores that keep conflicting versions.</td></tr>
+<tr><td><strong>Hybrid logical</strong></td><td>Close to wall time, and respects causality.</td><td>No.</td><td>One timestamp plus a small counter.</td><td>Timestamps in distributed databases.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<p>A Lamport clock is a counter on each node. The two rules are:</p>
+<pre><code>local event or send:  c = c + 1, attach c to the message
+receive message m:    c = max(c, m.c) + 1</code></pre>
+<p>If a happened before b, then the counter of a is smaller than the counter of b. The reverse is not true: a smaller counter can also belong to an event that had no influence at all.</p>
+<p>A vector clock keeps one counter per node, so you can compare two versions:</p>
+<pre><code>local event at node i:   v[i] = v[i] + 1
+receive message m:       v = max per node(v, m.v), then v[i] = v[i] + 1
+
+compare(x, y):
+  x &lt;= y for every node, and x != y   -> x is before y
+  y &lt;= x for every node, and x != y   -> y is before x
+  otherwise                           -> concurrent</code></pre>
+<p>The picture shows two writes with [A:1 B:0] and [A:0 B:1]. Each is bigger in one place, so they are concurrent. The store keeps both. A later write that has seen both gets [A:1 B:1], which is after both, so the two old versions can go.</p>
+<p>A hybrid logical clock sits between physical and logical. It takes the larger of the local wall time and the highest time seen so far, and adds a small counter when the wall time has not moved on. Timestamps stay close to real time, and they never go back against causality, as long as the clocks are within a bounded skew.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Size:</strong> a vector has one entry per writer. With many clients as writers it gets large, so systems prune it or use one entry per server.</li>
+<li><strong>Merge rule:</strong> a vector only tells you that two writes are concurrent. Someone must still decide the result: merge the data, use a CRDT, or ask the user.</li>
+<li><strong>Not real time:</strong> logical clocks say nothing about "10 minutes ago". For expiry you still need wall time.</li>
+<li><strong>Synced clocks are not ordering:</strong> NTP shrinks the error, it does not remove it. Do not use stamps to decide which write was first unless you accept losing some.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If one node accepts all writes for a key, its own counter or a log position already gives a total order. If losing a write inside the clock error is fine, such as a "last seen" field, a plain timestamp is simpler.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Single writer per key:</strong> route all writes of a key to one leader and number them there.</li>
+<li><strong>Consensus:</strong> a replicated log gives one order for every write, at the price of a quorum round.</li>
+<li><strong>Bounded clock uncertainty:</strong> some systems use special clock hardware and wait out the error before they commit.</li>
+<li><strong>CRDTs:</strong> data types whose merge needs no choice, so conflicts disappear.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Replica A has the vector [A:2 B:1] and replica B has [A:1 B:3]. Is one version before the other, or are they concurrent? What must your system do next?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

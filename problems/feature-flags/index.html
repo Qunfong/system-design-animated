@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feature flags and dark launches · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Feature flags and dark launches</h1>
+<p class="lead">A new checkout is ready, but deploying the code also releases it to every user at once.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> deploy and release are one event, so a risky feature needs a risky deploy, and a rollback is another deploy.</p>
+<p><strong>Fix:</strong> ship the code dark behind a flag, then turn it on step by step: staff, a small percentage, everyone. Keep a kill switch, and remove the flag when done.</p>
+<p><strong>Price:</strong> extra code paths and test states, a flag service you depend on, and flags that rot if nobody removes them.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Code is released the moment it runs in production. If the only switch is the deploy, then a new feature reaches all users together, and the only way back is to deploy the old version again. That is slow exactly when speed matters.</p>
+<p>A feature flag splits the two events. Deploy means the code is on the servers. Release means users can reach it. You can deploy often and release when you are ready, and you can undo a release in seconds.</p>
+<p>A dark launch is the first stage of this. The new code is live and may even run for real traffic, but users do not see the result.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Types of feature flags compared"><table>
+<thead><tr><th>Flag type</th><th>Purpose</th><th>Lifetime</th><th>Owner</th><th>Who toggles</th></tr></thead>
+<tbody>
+<tr><td><strong>Release</strong></td><td>Roll out a new feature step by step.</td><td>Days to weeks. Remove after 100%.</td><td>The feature team.</td><td>Developers or the product owner.</td></tr>
+<tr><td><strong>Experiment</strong></td><td>Compare variants and measure the result.</td><td>Until the test has enough data.</td><td>Product and data team.</td><td>The experiment tool.</td></tr>
+<tr><td><strong>Operational (kill switch)</strong></td><td>Turn off a costly or risky part under load.</td><td>Long. It stays as a safety valve.</td><td>The team that runs the service.</td><td>On-call engineers.</td></tr>
+<tr><td><strong>Permission</strong></td><td>Give a feature to a plan, a customer or a role.</td><td>Long. It is part of the product.</td><td>Product.</td><td>Support, sales or an admin screen.</td></tr>
+</tbody></table></div>
+<p>The types differ most in lifetime. Release and experiment flags should die soon. Kill switches and permission flags live as long as the feature.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>if flags.isOn("new-checkout", user):
+    showNewCheckout()
+else:
+    showOldCheckout()
+
+isOn(flag, user):
+    if flag.killed:               return false
+    if user in flag.staff:        return true
+    bucket = hash(flag.name + user.id) % 100
+    return bucket &lt; flag.rolloutPercent</code></pre>
+<p>The hash makes the bucket stable. User 7 stays in bucket 7, so raising the rollout from 10 to 50 only adds users. Nobody flips back and forth between old and new. A random choice on each request would not give that.</p>
+<p>Including the flag name in the hash gives each flag its own groups. Otherwise the same 10% of users would always get every new feature first.</p>
+<p>A typical rollout is a ladder. Each step has a cost.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Rollout steps, what they add and cost"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Deploy dark</strong></td><td>Code is in production, off for users.</td><td>An extra branch in the code and one flag check per request.</td></tr>
+<tr><td><strong>2. Staff only</strong></td><td>Real data and real systems, a small safe group.</td><td>Staff may not behave like users.</td></tr>
+<tr><td><strong>3. Percentage</strong></td><td>Real load and real errors for a small share, with metrics to compare.</td><td>Some users see the new version first. Watch dashboards during the rollout.</td></tr>
+<tr><td><strong>4. Kill switch</strong></td><td>A way back in seconds, without a deploy.</td><td>The flag service and its UI become critical tools.</td></tr>
+<tr><td><strong>5. Clean up</strong></td><td>Delete the flag and the old path.</td><td>A second change to write, review and deploy.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Flag debt:</strong> a flag that stays after 100% leaves two code paths. Each independent flag doubles the possible states: 5 flags give 32. You will never test all of them, so remove old flags.</li>
+<li><strong>Inconsistent evaluation:</strong> if the page and the API each ask the flag service, a change between the two calls can give a new page with an old API. Evaluate once per request and pass the result along.</li>
+<li><strong>Flag service failure:</strong> if it is down, the code needs a safe default, usually the old behaviour. Keep a local copy of the last known flag values, and decide the default for each flag.</li>
+<li><strong>Control of changes:</strong> a flag change is a production change. It needs access control, an audit log and a clear owner.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not use a flag for a small change that is easy to revert, or for a database change that cannot be split by user. Schema changes need <a href="../expand-contract/index.html">expand and contract</a> instead. A flag also does not replace tests: the off path and the on path both need them.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Canary release:</strong> send a share of traffic to new servers. It limits the blast radius per deploy but cannot target users, and rollback still means moving traffic. See <a href="../safe-releases/index.html">safe releases</a>.</li>
+<li><strong>Blue-green deploy:</strong> run two full environments and switch traffic. Rollback is a switch back, but all users move together.</li>
+<li><strong>Shadow traffic:</strong> copy real requests to the new version and drop its answers. It is a dark launch without any user impact, but it is only safe for requests with no side effects.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A flag is at 100% since last quarter. What breaks if you delete the flag from the flag service but the code still checks it, and what should the code do when the flag is missing?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

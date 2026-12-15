@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data structures as design tools · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Data structures as design tools</h1>
+<p class="lead">A leaderboard sorts all rows in SQL on every request, and the page gets slower with every player.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a ranking computed from scratch on every request does work in proportion to the data, again and again.</p>
+<p><strong>Fix:</strong> keep the data in a structure that already has the shape of the question, such as a sorted set for rankings.</p>
+<p><strong>Price:</strong> everything lives in memory and runs on one thread, so a slow command or a full memory hurts all clients, and a crash can lose recent writes.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A SQL query for "top 10" sorts or scans a large part of the table each time, unless an index fits it exactly. "Rank of one player" is worse: it counts every row with a higher score. The work grows with the number of players, and every refresh pays it again.</p>
+<p>An in-memory store with typed values lets you pick a structure whose operations match your question. The structure keeps the order while you write, so reading is cheap.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Redis data structures compared"><table>
+<thead><tr><th>Structure</th><th>What it holds</th><th>Typical design use</th></tr></thead>
+<tbody>
+<tr><td><strong>String / counter</strong></td><td>A value, or a number with atomic increment.</td><td>Counters, cached objects, rate limit counts with expiry.</td></tr>
+<tr><td><strong>Hash</strong></td><td>Named fields under one key.</td><td>Sessions, user profiles, small objects.</td></tr>
+<tr><td><strong>List</strong></td><td>Ordered items, push and pop at both ends.</td><td>Simple work queues, recent items.</td></tr>
+<tr><td><strong>Set</strong></td><td>Unique members, fast membership test.</td><td>Tags, who liked what, unique items.</td></tr>
+<tr><td><strong>Sorted set</strong></td><td>Unique members, each with a score, kept in order.</td><td>Leaderboards, delay queues, rate limit windows.</td></tr>
+<tr><td><strong>Stream</strong></td><td>Append-only log with consumer groups.</td><td>Event log, work queue with acknowledgement.</td></tr>
+<tr><td><strong>HyperLogLog</strong></td><td>An estimate of distinct count in a small, fixed memory.</td><td>Unique visitors where a small error is fine.</td></tr>
+<tr><td><strong>Bitmap</strong></td><td>One bit per id.</td><td>Daily active flags, feature flags per user id.</td></tr>
+</tbody></table></div>
+<p>The question to ask is not "which key-value store", but "which operation do I need to be cheap".</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on score change:
+  add(board, member, score)         O(log n)
+
+on read:
+  top(board, 10)                    O(log n + 10)
+  rank(board, member)               O(log n)
+  score(board, member)              O(1)</code></pre>
+<p>The set is ordered by score and each member appears once. Adding a score for an existing member moves it. Writes are spread over time, so each read is small.</p>
+<p>Treat the store as a derived view. The scores still come from your source of truth, and you can rebuild the set from it.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>One thread runs commands:</strong> a command that touches a large collection in O(n) blocks every other client until it ends. Use cursor-based scans and small batches.</li>
+<li><strong>Memory is the limit:</strong> data must fit in RAM. When it is full, an eviction policy removes keys, or writes fail. Pick the policy on purpose, and never evict data you cannot rebuild.</li>
+<li><strong>Persistence is not a database guarantee:</strong> snapshots lose writes since the last snapshot, and an append log with a one-second sync can lose about a second. Replication to a replica is usually asynchronous, so a failover can lose writes too.</li>
+<li><strong>Big keys:</strong> one huge set is also one hot spot and a slow delete.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the data is small and a query with an index answers in a few milliseconds, a second system adds failure modes for no gain. Also avoid it as the only copy of data you cannot recompute, such as orders or payments.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Index plus limit in SQL:</strong> an index on score gives a fast top N, but rank of one member still needs a count.</li>
+<li><strong>Precomputed top N:</strong> a job writes the result every few seconds, and readers get a slightly old board.</li>
+<li><strong>Shard by key:</strong> split a very large board into parts and merge the top of each part.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You need "unique visitors per day" for 200 million visits. Which structure would you pick, what do you give up, and when would you use a set instead?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

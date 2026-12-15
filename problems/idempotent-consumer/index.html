@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The idempotent consumer (inbox) · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">The idempotent consumer (inbox)</h1>
+<p class="lead">A queue delivers at least once, the same message arrives twice, and a customer is charged twice.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> with at-least-once delivery, a message can come again after a timeout, a rebalance or a retry. If the consumer applies it again, the effect happens twice.</p>
+<p><strong>Fix:</strong> the consumer saves the message id in an inbox table, with a unique constraint, in the same transaction as the business change. A second delivery hits the constraint and is only acknowledged.</p>
+<p><strong>Price:</strong> one extra write per message, a table that grows and needs cleanup, and an id that must stay stable across retries.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A broker cannot know if your work succeeded. It only knows whether it got an ack in time. If the consumer finishes the work and then crashes, or the ack is slow, the broker must assume the work is not done and deliver again. The other choice, delivering at most once, loses messages. This is the trade described on the delivery guarantees page.</p>
+<p>Redelivery has more causes than a lost ack: a consumer group rebalance moves a partition while a message is in flight, a visibility timeout expires on a slow job, or the producer sends the same event twice after its own retry. The producer side of that last case is covered by the outbox page.</p>
+<p>So the consumer must make repeats harmless. This is the same idea as idempotency keys on an API, applied to messages.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Ways to deduplicate compared"><table>
+<thead><tr><th>Approach</th><th>Strength</th><th>Cost</th><th>Failure mode</th></tr></thead>
+<tbody>
+<tr><td><strong>Natural idempotency</strong></td><td>No extra state. "Set status to shipped" can run many times.</td><td>Free, but only some operations fit.</td><td>Increments, appends and "send email" are not idempotent. Old messages can also overwrite newer state.</td></tr>
+<tr><td><strong>Inbox table, unique id</strong></td><td>Exact. Works for any effect in the same database.</td><td>One insert per message, a growing table, cleanup.</td><td>Effects outside the database, such as an HTTP call, are not covered. Purging too early lets a duplicate through.</td></tr>
+<tr><td><strong>Version or sequence check</strong></td><td>Also drops old and out-of-order messages.</td><td>A version per entity, and a rule for gaps.</td><td>Needs a trusted order per entity. A skipped version can block later ones or be applied wrongly.</td></tr>
+<tr><td><strong>External cache with TTL</strong></td><td>Fast, and shared by many consumers.</td><td>Another system to run.</td><td>The mark and the effect cannot commit together. A crash between them gives a loss or a duplicate. After the TTL, duplicates pass.</td></tr>
+</tbody></table></div>
+<p>Start with the first row. Use an inbox when the operation is not naturally idempotent.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on message(id, payload):
+  begin transaction
+    try insert into inbox(message_id) values (id)
+    if insert hit the unique constraint:
+      rollback
+      ack message
+      return
+    apply payload to business tables
+  commit
+  ack message</code></pre>
+<p>The insert and the business change commit or roll back together. If the consumer crashes before the commit, there is no inbox row and no change, so a redelivery does the work. If it crashes after the commit but before the ack, the redelivery finds the row and only acks.</p>
+<p>Two copies of one message can run at the same time on two consumers. The unique constraint decides: one insert wins, the other fails or waits for the first to commit.</p>
+<p>The ladder below shows how far you need to go.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps from simple to complete"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Make the operation idempotent</strong></td><td>Set a value instead of adding to it.</td><td>Design effort, and not always possible.</td></tr>
+<tr><td><strong>2. Add a version check</strong></td><td>Skip a message if the stored version is equal or newer.</td><td>A version column and a producer that numbers events.</td></tr>
+<tr><td><strong>3. Add an inbox in the same transaction</strong></td><td>Exact dedupe for any change in that database.</td><td>One write per message, plus storage.</td></tr>
+<tr><td><strong>4. Add retention cleanup</strong></td><td>A table that stops growing.</td><td>A purge job, and a window you must size correctly.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Write load:</strong> every message adds one insert and one index entry, even when it is not a duplicate.</li>
+<li><strong>Retention:</strong> keep inbox rows longer than the longest possible redelivery, including a message that waits in a dead letter queue and is replayed days later. Purge by age, or by partition drop for large tables.</li>
+<li><strong>Stable ids:</strong> the id must come from the producer and be the same for every retry of one business action. A new random id per attempt makes every retry look new.</li>
+<li><strong>Outside effects:</strong> an email or a call to another service cannot join the transaction. Give that call its own idempotency key, or accept that it may run twice.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the effect is already idempotent, such as an upsert by key, an inbox only adds writes. If every message targets one entity with a version, a version check is smaller. If the consumer has no database it can write to in a transaction, an inbox cannot be atomic with the effect, so use idempotent calls downstream instead.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Unique business key:</strong> a unique index on the real key, such as order id plus step, acts as the inbox without an extra table.</li>
+<li><strong>Dead letter queue:</strong> a message that keeps failing should move to the dead letter queue, and replaying it is safe only if the consumer is idempotent.</li>
+<li><strong>Transactional processing in the broker:</strong> some brokers can commit offsets and output messages together, but this covers only data inside that broker.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your inbox keeps rows for 7 days. A message fails, sits in a dead letter queue for 10 days, and is then replayed. What happens, and what would you change?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

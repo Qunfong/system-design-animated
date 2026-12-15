@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Secrets and rotation · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Secrets and rotation</h1>
+<p class="lead">A database password lives in the repository and in an env file on every host. It leaks into a log, and nobody can change it without an outage.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a shared, long-lived password is copied to many places. Any copy can leak, and changing it breaks every client at once.</p>
+<p><strong>Fix:</strong> keep secrets in a secrets manager. Apps fetch them at runtime, access is checked and logged, credentials are short-lived, and rotation runs with an overlap in which old and new both work.</p>
+<p><strong>Price:</strong> a new critical dependency, plus work to make every client fetch and renew credentials.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A secret is easy to copy and hard to find again. Once it is in git history, a CI variable, an env file and a log line, you cannot list all the places, so you cannot be sure a rotation reached everyone. Teams then stop rotating, and the password gets older and more widely known.</p>
+<p>Rotation is often an outage for a simple reason: the database changes its password in one moment, but clients switch one by one. In the gap, some clients send a password that no longer works.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Where secrets can live, compared"><table>
+<thead><tr><th>Where it lives</th><th>Who can read it</th><th>Rotation effort</th><th>If it leaks</th></tr></thead>
+<tbody>
+<tr><td><strong>In code</strong></td><td>Everyone with repo access, forever through git history.</td><td>Code change and redeploy of every service.</td><td>Long-lived and wide: clones and forks keep it.</td></tr>
+<tr><td><strong>Env file on hosts</strong></td><td>Anyone on the host, plus backups and process dumps.</td><td>Edit every host and restart.</td><td>Long-lived: one shared value, many copies.</td></tr>
+<tr><td><strong>Orchestrator secret</strong></td><td>Anyone with API or namespace access. Often only encoded, not encrypted, unless you enable encryption at rest.</td><td>Update the object and restart pods, unless they reload files.</td><td>Better scoped, but still one value until you change it.</td></tr>
+<tr><td><strong>Secrets manager</strong></td><td>Only identities with a rule for that path. Every read is audited.</td><td>One central change. Clients fetch the new version.</td><td>Narrow: you can see who read it and revoke it.</td></tr>
+<tr><td><strong>Dynamic credentials</strong></td><td>Only the one client the manager created them for.</td><td>None by hand: each credential expires by itself.</td><td>Smallest: it works for minutes or hours and names one client.</td></tr>
+</tbody></table></div>
+<p>The ladder below shows how the fix grows. Each step solves a pain from the one before and adds a cost.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps from env file to dynamic credentials"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1 Move out of code</strong></td><td>Secret is not in git. Injected by env or orchestrator.</td><td>Still one shared value with many copies.</td></tr>
+<tr><td><strong>2 Secrets manager</strong></td><td>Access rules, audit log, versions, central rotation.</td><td>A new service to run and to depend on.</td></tr>
+<tr><td><strong>3 Rotation with overlap</strong></td><td>Old and new both valid, so no outage.</td><td>A longer window in which the old secret still works.</td></tr>
+<tr><td><strong>4 Dynamic credentials</strong></td><td>A unique, short-lived login per client.</td><td>The database must create and drop many users. Clients must renew.</td></tr>
+</tbody></table></div>
+<p>Rotation does not undo a leak that is stored somewhere else. A secret baked into a container image layer, or printed in a log that was shipped to a log service, stays readable there. Treat it as burned and rotate it. Deleting the copy is not enough.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>start or renew:
+  token = prove_identity(app)
+  lease = secrets.read("db/orders", token)
+  login = lease.username, lease.password
+  renew before lease.expires_at, else fetch a new one
+
+rotate shared password:
+  1. set new password, old stays valid
+  2. clients fetch the new one as they renew
+  3. wait until no login uses the old one
+  4. remove the old password</code></pre>
+<p>Many databases keep one password per user, so overlap needs two users that take turns: rotate user A while clients use user B, then swap. Some databases also allow two passwords for one user at the same time.</p>
+<p>The app proves who it is with an identity the platform gives it, not with another stored password. Otherwise you only moved the secret one level up.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>New critical dependency:</strong> if the manager is down, new starts and renewals fail. Cache values, use leases longer than an expected outage, and run it highly available.</li>
+<li><strong>Client work:</strong> every service must fetch, renew and reconnect with new credentials. Connection pools need a way to drop old connections.</li>
+<li><strong>Bootstrap problem:</strong> the first identity must come from somewhere safe, such as the platform.</li>
+<li><strong>Load on the database:</strong> dynamic users mean many create and drop operations.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>For a small tool with one host and one low-risk key, a file with strict permissions, kept out of git, can be enough. Add a manager when you have many services, people leave, or audits ask who read what.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Encrypt secrets in the repo:</strong> store them encrypted and decrypt at deploy time. Simple, but access control and audit are weaker.</li>
+<li><strong>Certificate-based login:</strong> short-lived client certificates instead of passwords.</li>
+<li><strong>Cloud IAM database login:</strong> the platform issues a short-lived token, no password to store.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You rotate a database password by changing it on the server and then restarting the apps. What happens in between, and which two changes would remove the outage?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sessions: sticky, shared or stateless · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Sessions: sticky, shared or stateless</h1>
+<p class="lead">A user logs in on server A, the next request lands on server B, and the session is gone.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a session kept in one server's memory is invisible to the other servers behind the load balancer.</p>
+<p><strong>Fix, choose on purpose:</strong> pin the user to one server, move the session to a shared store, or put the session in a signed token that the client carries.</p>
+<p><strong>Price:</strong> lost sessions on deploys and failures, a critical store plus an extra hop, or a token that is hard to revoke and adds bytes to every request.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>HTTP has no memory. The server remembers a user by a session id in a cookie and a record that belongs to that id. If the record lives in the memory of one process, only that process can use it. With several servers, the balancer must either keep sending the user to the same one, or the record must live somewhere else.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Sticky sessions, shared store and signed token compared"><table>
+<thead><tr><th>Option</th><th>Where the session lives</th><th>Breaks when</th><th>Fits when</th></tr></thead>
+<tbody>
+<tr><td><strong>Sticky sessions</strong></td><td>Memory of one server, the balancer pins the user to it.</td><td>The server is deployed, scaled in or crashes. The pinned users lose their session.</td><td>A small, stable fleet, or sessions that are cheap to lose.</td></tr>
+<tr><td><strong>Shared store</strong></td><td>Redis or a database. Every server reads and writes it.</td><td>The store is slow or down. Every request needs it.</td><td>Sessions that must be revocable at once, such as admin tools and banking.</td></tr>
+<tr><td><strong>Signed token</strong></td><td>In the client. The server only checks the signature.</td><td>You must revoke early, or the token grows too large.</td><td>Many servers, short lifetimes, little data per user.</td></tr>
+</tbody></table></div>
+<p>The options differ in who holds the state: one server, one shared service, or the client. State that you do not store is state that you cannot delete.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>sticky:
+  balancer: server = table[cookie.session_id] or pick any
+  server:   session = local_memory[cookie.session_id]
+
+shared store:
+  server:   session = store.get(cookie.session_id)
+            store.set(session_id, session, ttl)
+
+signed token:
+  login:    token = payload + sign(payload, secret_key)
+  request:  check sign(payload) equals token.signature
+            check payload.expires_at is in the future</code></pre>
+<p>The ladder below shows what each step adds and what it costs.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Ladder from sticky sessions to tokens"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td>1. Local memory</td><td>Simple and fast, no network call.</td><td>Works with only one server.</td></tr>
+<tr><td>2. Sticky sessions</td><td>Several servers, no code change.</td><td>Uneven load, and lost sessions on deploys and failures.</td></tr>
+<tr><td>3. Shared store</td><td>Any server can serve any user, so deploys are safe.</td><td>An extra network hop, and a new critical component.</td></tr>
+<tr><td>4. Signed token</td><td>No store and no lookup.</td><td>Hard to revoke, larger requests, a key to manage.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Sticky:</strong> a pinned server can become hot, and an old server cannot be drained until its sessions end.</li>
+<li><strong>Shared store:</strong> one more hop of about a millisecond on every request. Run it replicated, and decide what happens when it is down.</li>
+<li><strong>Token:</strong> a stolen token works until it expires. Keep it short-lived and renew it with a refresh token. Rotating the signing key logs everyone out.</li>
+<li><strong>Token size:</strong> the token goes in every request header, so keep the payload small.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>With one server there is nothing to share, so local memory is fine. Do not put large or sensitive data in a token: the payload is signed, but usually not encrypted, so anyone holding the token can read it.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Token with a deny list:</strong> keep a small store of revoked token ids. It brings back a lookup, but only for revocation.</li>
+<li><strong>Session replication between servers:</strong> each server copies sessions to its peers. It works for small clusters and scales badly.</li>
+<li><strong>Short token plus refresh token:</strong> the server can revoke the refresh token, and the short token expires soon on its own.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You use signed tokens that are valid for 24 hours. A user reports a stolen laptop. What can you do right now, and what does it add back to the design?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

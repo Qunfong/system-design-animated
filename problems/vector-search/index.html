@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vector search and ANN · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Vector search and ANN</h1>
+<p class="lead">"Find similar" over 100 million embeddings compares the query with every vector, and one question takes seconds.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> an exact nearest-neighbour search compares the query with every vector. The cost grows in a straight line with the data, so it does not fit an interactive request.</p>
+<p><strong>Fix:</strong> an approximate nearest neighbour (ANN) index looks at only a small part of the data: the closest clusters (IVF), or a short walk through a proximity graph (HNSW). Quantization shrinks the vectors so the index fits in memory.</p>
+<p><strong>Price:</strong> the answer is close to the exact one, not equal to it. You also pay in memory, build time, and slow deletes and updates.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An embedding is a list of numbers, often hundreds or a few thousand, that a model produces for a text, image or product. Similar things get nearby vectors. "Similar" then means a small distance, such as cosine or Euclidean.</p>
+<p>In high dimensions, a B-tree or a sorted order does not help: there is no single order that keeps close vectors together. That is why vector search has its own index types. Compare this with the <a href="../inverted-index/index.html">inverted index</a>, which finds exact words, not nearby points.</p>
+<p>The index types are a finite set of trade-offs:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Vector index types compared"><table>
+<thead><tr><th>Index</th><th>Recall</th><th>Latency</th><th>Memory</th><th>Build</th><th>Update</th></tr></thead>
+<tbody>
+<tr><td><strong>Flat (exact)</strong></td><td>100%</td><td>Slow: grows with every vector.</td><td>Raw vectors only.</td><td>None.</td><td>Cheap: append.</td></tr>
+<tr><td><strong>IVF</strong></td><td>Tunable by how many clusters you probe.</td><td>Fast: scans a small share.</td><td>Raw vectors plus centroids.</td><td>Needs a clustering run (k-means).</td><td>Cheap to add, but clusters drift when the data changes. Retrain later.</td></tr>
+<tr><td><strong>HNSW</strong></td><td>High, tunable by the search width (efSearch).</td><td>Very fast.</td><td>High: raw vectors plus graph links.</td><td>Slow and heavy.</td><td>Inserts work. Deletes are awkward, often only marked.</td></tr>
+<tr><td><strong>Product quantization (PQ)</strong></td><td>Lower: distances are estimated from codes.</td><td>Fast.</td><td>Smallest: a short code per vector.</td><td>Needs training of codebooks.</td><td>Cheap to add. Retrain if the data shifts.</td></tr>
+</tbody></table></div>
+<p>PQ is rarely used alone. It is usually combined with IVF or HNSW, and the best candidates are often re-ranked with the full vectors.</p>
+<p>The ladder below shows how a system usually grows:</p>
+<div class="compare" tabindex="0" role="region" aria-label="From exact scan to compressed index"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Exact scan</strong></td><td>Perfect recall, nothing to build.</td><td>Time grows with the data.</td></tr>
+<tr><td><strong>2. IVF</strong></td><td>Scan only a few clusters.</td><td>Training, a recall knob, and drift.</td></tr>
+<tr><td><strong>3. HNSW</strong></td><td>Low latency at high recall.</td><td>Memory, slow build, hard deletes.</td></tr>
+<tr><td><strong>4. Quantization</strong></td><td>Much smaller index, fewer machines.</td><td>Lower recall unless you re-rank.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>IVF
+  build:  centroids = kmeans(vectors, k)
+          each vector goes to the list of its closest centroid
+  query:  pick the nprobe closest centroids
+          scan only the vectors in their lists
+
+HNSW
+  build:  each vector gets a random top layer
+          link it to near neighbours on every layer it is in
+  query:  start at the entry point on the top layer
+          on each layer: move to the neighbour closest to q
+                         until no neighbour is closer
+          go down one layer, repeat; on layer 0 keep
+          the best efSearch candidates, return the top k
+
+PQ
+  split a vector into m parts
+  replace each part by the id of its nearest codebook entry
+  store m small ids; estimate distances from them</code></pre>
+<p>The picture shows the idea. A real HNSW graph has millions of nodes, and each node has several links per layer, not one. A real IVF has thousands of clusters.</p>
+<p>Measure recall like this: take real queries, compute the exact top 10 with a flat scan, run the same queries on the ANN index, and count how many of the exact results come back. Do this again after changes to the data or the settings.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Recall below 100%:</strong> some true neighbours are missing from the result. A faster setting lowers it more.</li>
+<li><strong>Filters:</strong> a metadata filter such as "only city = Oslo" can hurt. If you filter after the search, few results are left. If you filter during the search, a graph walk can get stuck or slow down when few vectors match.</li>
+<li><strong>Deletes and updates:</strong> many indexes only mark a vector as deleted and clean up on a rebuild. Changing a vector is often a delete plus an insert.</li>
+<li><strong>Model changes:</strong> vectors from two different embedding models are not comparable, even if they have the same size. A new model means re-embedding all data and building a new index.</li>
+<li><strong>Memory:</strong> 100 million vectors of 768 float32 values are about 307 GB before any index structure.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>For up to a few hundred thousand vectors, an exact scan is often fast enough, and it is simple and always right. If you need exact keyword matches, IDs or ranges, use a normal index. If every answer must be exactly the nearest, such as in some legal or safety cases, approximate search is the wrong tool.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Re-ranking:</strong> fetch more candidates from a compressed index, then compute exact distances for them.</li>
+<li><strong>Sharding:</strong> split the vectors over several nodes, query all, merge the top results.</li>
+<li><strong>Hybrid search:</strong> combine vector search with keyword search, then merge the two result lists.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your search has 97% recall on a test set. After you add a filter "only products in stock", users say results are poor. What do you measure first, and why can the recall number change?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-region: active-passive or active-active · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Multi-region: active-passive or active-active</h1>
+<p class="lead">One region serves everyone, users on another continent wait 250 ms per call, and a regional outage means a full outage.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a single region is far from some users and is one failure domain for all of them.</p>
+<p><strong>Fix, in steps:</strong> add a standby region for failover, then serve reads locally, and only then think about writes in every region.</p>
+<p><strong>Price:</strong> replication lag means lost writes on failover, and writes in many regions need conflict handling or slow cross-region agreement.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Distance is physics. A round trip between continents takes about 100 to 250 ms, and no tuning removes it. A region is also one failure domain: power, network, a bad deploy or a cloud incident can take all of it down at once.</p>
+<p>Moving data closer is easy for reads, which can be copies. It is hard for writes, because two regions that both accept a write for the same key must agree on the result.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Multi-region options compared"><table>
+<thead><tr><th>Option</th><th>User latency</th><th>Data loss (RPO)</th><th>Failover</th><th>Complexity</th></tr></thead>
+<tbody>
+<tr><td><strong>Single region + backups</strong></td><td>Far users wait the full round trip.</td><td>Since the last backup: minutes to hours.</td><td>Restore from backup: slow, often hours.</td><td>Low.</td></tr>
+<tr><td><strong>Active-passive</strong></td><td>Same as single region until failover.</td><td>The replication lag at the crash, usually seconds.</td><td>Promote the standby: minutes, often by a human decision.</td><td>Medium.</td></tr>
+<tr><td><strong>Active-active reads</strong></td><td>Local reads, remote writes.</td><td>Replication lag, as above.</td><td>Reads keep working. The write region needs promotion.</td><td>Medium to high.</td></tr>
+<tr><td><strong>Active-active writes</strong></td><td>Local reads and local writes, if you accept conflicts.</td><td>Near zero with consensus, small window with async merge.</td><td>Any region can take over the traffic.</td><td>High.</td></tr>
+</tbody></table></div>
+<p>Each row is a step on a ladder. Move up only when the step below fails a real requirement.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Ladder from simple to complex"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Single region + backups</strong></td><td>Recovery from data loss.</td><td>Hours of outage and old data.</td></tr>
+<tr><td><strong>2. Active-passive</strong></td><td>A warm copy in another region.</td><td>Paying for idle capacity, lag, and a failover to practise.</td></tr>
+<tr><td><strong>3. Active-active reads</strong></td><td>Fast local reads.</td><td>Stale reads, and the read-your-writes problem across regions.</td></tr>
+<tr><td><strong>4. Active-active writes</strong></td><td>Fast local writes, no single write region.</td><td>Conflict handling or cross-region agreement on every write.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>active-passive:
+  primary ships its log to standby (async)
+  on primary failure: a human or a controller decides
+    stop traffic to old primary (fence it)
+    promote standby, point traffic to it
+  writes not yet shipped are lost
+
+active-active writes, three ways to resolve:
+  home region per key:  write(key) -> home(key), far writes are slow
+  merge on conflict:    keep both versions, apply a merge rule or a CRDT
+  consensus:            write commits when a majority of regions agree</code></pre>
+<p>Replication lag is the source of both the data loss on failover and the stale reads in the other region. It is the same lag you meet with a single database and a replica, only with an ocean in between.</p>
+<p>The decision to promote is hard. A silent primary may be dead or only cut off. If you promote while it still runs, you get two primaries (split-brain). So fence the old one first, or use a quorum to decide who may lead.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Money:</strong> a second region runs all the time, even when it is idle. Cross-region traffic is billed too.</li>
+<li><strong>Failover that was never exercised:</strong> configs, limits and capacity in the standby drift. Run game days and switch for real.</li>
+<li><strong>Split-brain:</strong> after a partial network failure, both regions may think they lead. Fencing and quorum are needed.</li>
+<li><strong>Consensus across regions:</strong> every write waits for a round trip over the ocean to a majority.</li>
+<li><strong>Data residency:</strong> rules may forbid copying some data to some regions, which limits replication and failover targets.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If your users are in one area and an outage of hours is acceptable, a single region with tested backups and a clear restore plan is cheaper and safer. Many teams add multi-region for a latency or availability target that nobody measured. Use several availability zones in one region first: they cover most failures at a fraction of the complexity.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>CDN and edge caching:</strong> cut read latency for static and cacheable data without moving the database.</li>
+<li><strong>Cell-based architecture:</strong> split users into independent cells, each in one region, so a failure hits only its cell.</li>
+<li><strong>Sharding by user region:</strong> each user has a home region. It also helps with data residency.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your standby region is 2 seconds behind and the primary region stops answering. What do you check before you promote the standby, and which writes can you lose?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stream processing: windows and watermarks · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Stream processing: windows and watermarks</h1>
+<p class="lead">You count clicks per minute from a stream, but events arrive late and out of order, and a minute is reported before its last click shows up.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> counting by arrival time puts a click in the wrong minute when the network delays it, and a minute that was already reported stays wrong.</p>
+<p><strong>Fix:</strong> group events into windows by event time, close a window when a watermark says no older event is expected, and save state in checkpoints so a restart neither loses nor repeats work.</p>
+<p><strong>Price:</strong> waiting for late events delays results, open windows keep state in memory, and exactly once needs a sink that can take a replay.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>There are two clocks. Event time is when the click happened, written in the event. Processing time is when the job sees it. Mobile phones, retries and partitions in a log make the two differ, and events from one source can arrive out of order.</p>
+<p>A window is a group of events that are counted together. The job needs to know when a window is complete, but in an unbounded stream it can never be sure. The watermark is a guess: a marker that moves with event time and means "no event with an older time is expected".</p>
+<div class="compare" tabindex="0" role="region" aria-label="Tumbling, sliding and session windows compared"><table>
+<thead><tr><th>Window</th><th>Shape</th><th>Overlap</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td><strong>Tumbling</strong></td><td>Fixed size, one after the other: 12:00-12:01, 12:01-12:02.</td><td>None: each event is in one window.</td><td>Clicks per minute, hourly totals.</td></tr>
+<tr><td><strong>Sliding</strong></td><td>Fixed size, moves by a smaller step: 5 minutes, every 1 minute.</td><td>Yes: one event is in size / step windows.</td><td>Moving averages, "errors in the last 5 minutes".</td></tr>
+<tr><td><strong>Session</strong></td><td>Grows with activity and closes after a gap with no events.</td><td>None for one key, size differs per key.</td><td>User visits, a burst of activity.</td></tr>
+</tbody></table></div>
+<p>Handling late events is a ladder. Each step helps and each step costs something.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From arrival time to exactly-once effects"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Arrival time</strong></td><td>Simple, no waiting.</td><td>Wrong minutes when events are late.</td></tr>
+<tr><td><strong>2. Event time windows</strong></td><td>Events land in the right window.</td><td>The job must decide when a window is done.</td></tr>
+<tr><td><strong>3. Watermark</strong></td><td>A rule to close windows.</td><td>Results wait for the delay you chose.</td></tr>
+<tr><td><strong>4. Lateness or side output</strong></td><td>Late events update a result or go to a separate stream.</td><td>Window state lives longer, results may be corrected.</td></tr>
+<tr><td><strong>5. Checkpoints and safe sinks</strong></td><td>A restart keeps state and does not double count.</td><td>Checkpoint work, and sinks that accept a replay.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on event e (has e.time):
+  window = windowFor(e.time)
+  state[window] += 1
+  watermark = max(watermark, newestEventTime - delay)
+
+when watermark &gt;= window.end:
+  emit(window, state[window])
+  keep state[window] until window.end + allowedLateness
+
+on event with e.time &lt; watermark:
+  if window still kept -&gt; update it and emit a correction
+  else -&gt; send to side output
+
+every N seconds:
+  checkpoint(state, source positions)
+on restart:
+  load last checkpoint, read the log from its positions</code></pre>
+<p>The log (see <a href="../kafka-log/index.html">Kafka-style log</a>) must keep events long enough to replay from a checkpoint. Replay gives the same result because the state and the read position were saved together.</p>
+<p>"Exactly once" describes the effect on state and on sinks, not that each event is read once: after a restart some events are processed again. The result stays correct if the sink is idempotent (write "12:00 = 3" under the key of the window, not "add 3") or takes part in a transaction with the checkpoint.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Latency against completeness:</strong> a long watermark delay catches more late events but every result waits that long. A short one is fast and sends more events to the side output.</li>
+<li><strong>State:</strong> each open window of each key is kept until it can be dropped. Without cleanup, state grows without bound and the job slows down or runs out of memory.</li>
+<li><strong>Corrections:</strong> allowed lateness means a number you already showed can change.</li>
+<li><strong>Sinks:</strong> a sink that only adds will count a replay twice.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If a daily batch job over stored data is fresh enough, run that: it sees all events and needs no watermark. Also skip windows when the count does not need a time bucket, for example a running total of all events with an idempotent update.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Batch recompute:</strong> show an approximate stream result now and replace it with the exact batch result later.</li>
+<li><strong>Database counters:</strong> a row per minute with an upsert is fine at low volume, but contention grows with the rate.</li>
+<li><strong>Per-source watermarks:</strong> with many sources, the slowest source holds the watermark back, so an idle source needs a timeout or it blocks results.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your job restarts from a checkpoint and replays 10 seconds of events. The sink does "count = count + n" for each window result. What goes wrong, and how do you change the write?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

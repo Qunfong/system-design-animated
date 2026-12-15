@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uploads: presigned URLs and chunks · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Uploads: presigned URLs and chunks</h1>
+<p class="lead">A 2 GB video goes through the API server, which holds a worker and a connection for minutes, and the upload fails at 99%.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> large files that pass through your API tie up workers and connections, and any network error means starting from zero.</p>
+<p><strong>Fix:</strong> the API signs a short-lived URL, the client uploads straight to object storage in parts, and the API verifies the result when the client says it is done.</p>
+<p><strong>Price:</strong> a bearer URL to protect, a completion step to verify, and unfinished parts that cost money until a rule removes them.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An API server is built for small, fast requests. A big upload turns it into a slow pipe: one worker or one connection is busy for the whole transfer, on a slow mobile link maybe for many minutes. A few hundred such uploads can use up the pool that normal traffic needs. Proxies and load balancers often also have body size and timeout limits that cut the request.</p>
+<p>Object storage already handles large bytes well. The API only needs to decide who may upload what, and to check what arrived.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Upload options compared"><table>
+<thead><tr><th>Option</th><th>Max size</th><th>Retry cost</th><th>Server load</th></tr></thead>
+<tbody>
+<tr><td><strong>Through the API</strong></td><td>Whatever your server and proxy limits allow, often small.</td><td>The whole file.</td><td>High: the API carries every byte.</td></tr>
+<tr><td><strong>Presigned single PUT</strong></td><td>Storage limit for one request (5 GB on S3).</td><td>The whole file.</td><td>Very low: one call to sign the URL.</td></tr>
+<tr><td><strong>Multipart or resumable</strong></td><td>Very large (5 TB on S3).</td><td>One part, or the rest of the file.</td><td>Low: a few calls to start, sign and complete.</td></tr>
+</tbody></table></div>
+<p>The limits above are the S3 values; other providers have similar features with other numbers. Resumable protocols, such as the ones some storage services and the open tus protocol offer, work like multipart: the client asks how much arrived and continues from there.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>start:    client asks API: upload "video.mp4", 2 GB
+          API checks user and quota, picks a random key,
+          starts a multipart upload, signs one URL per part
+parts:    client sends each part to its URL (in parallel)
+          a failed part is sent again, finished parts stay
+complete: client sends the list of parts and their ETags
+          API tells storage to join them
+verify:   API reads size, checksum and type from storage
+          only then marks the file ready</code></pre>
+<p>The ladder below shows how the design grows from the simple case.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps from simple to complex"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Through the API</strong></td><td>Simple code, full control of every byte.</td><td>Workers held, size limits, retry from zero.</td></tr>
+<tr><td><strong>2. Presigned PUT</strong></td><td>API stays out of the data path.</td><td>A credential to protect, a completion check to write.</td></tr>
+<tr><td><strong>3. Multipart</strong></td><td>Retry and resume per part, parallel parts.</td><td>More calls, part bookkeeping, orphaned parts.</td></tr>
+<tr><td><strong>4. Lifecycle and events</strong></td><td>Cleanup of dead uploads, storage tells the API when an object lands.</td><td>Rules to tune, and events can be late or repeated.</td></tr>
+</tbody></table></div>
+<p>Scope the URL tightly: one key chosen by the server, one method, a short expiry. A presigned URL is a bearer credential, so anyone who holds it can use it until it expires. It also stops working earlier if the credentials that signed it expire first. A presigned PUT cannot cap the size by itself; a presigned POST policy can, and you should check the size afterwards anyway.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Security:</strong> leaked URLs are usable by anyone until they expire. Never log them in full.</li>
+<li><strong>Trust:</strong> the client says "done", but it can lie or be wrong. Verify size, checksum and type, and scan the content before you serve it.</li>
+<li><strong>Orphaned parts:</strong> parts of an upload that is never completed stay in storage and are billed. Add a rule that aborts incomplete multipart uploads after a few days.</li>
+<li><strong>Complexity:</strong> client code must manage parts, retries and the order of calls.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>For small files, such as avatars under a few MB, a plain upload through the API is simpler, and you can validate the bytes before they are stored. Use it also when you must transform or scan the stream inline and cannot accept an object in storage that is not yet checked.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Storage events:</strong> let storage notify the API when an object appears, instead of or besides the client call.</li>
+<li><strong>Quarantine bucket:</strong> upload to a private place, scan, then move to the public one.</li>
+<li><strong>Edge upload endpoints:</strong> accept uploads near the user to cut latency on long distances.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A client says its upload is complete, and the object in storage is 3 MB while the client announced 2 GB. What does your API do, and which of the three checks would have caught it?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

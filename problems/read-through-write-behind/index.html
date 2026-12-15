@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Read-through, write-around, write-behind · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Read-through, write-around, write-behind</h1>
+<p class="lead">Your app loads the cache by hand and every write goes straight to a busy database.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> with cache-aside, every caller repeats the loading code, and every write hits the database at once, even many writes to one key.</p>
+<p><strong>Fix, choose per data type:</strong> move loading into the cache (read-through), keep rarely read data out (write-around), batch writes (write-behind), or reload hot keys early (refresh-ahead).</p>
+<p><strong>Price:</strong> write-behind can lose acknowledged writes. The others trade a slower first read or extra load for simpler code.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>The page on cache-aside and write-through covers the basic pair: the app fills the cache, or every write goes to both stores. These four policies handle what is left: who owns the loading code, which writes should enter the cache at all, and when the database write may happen.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Cache read and write policies compared"><table>
+<thead><tr><th>Policy</th><th>Latency</th><th>Durability</th><th>Staleness</th></tr></thead>
+<tbody>
+<tr><td><strong>Cache-aside</strong></td><td>Hit is fast. A miss costs two round trips.</td><td>Database holds every write.</td><td>Until TTL or delete.</td></tr>
+<tr><td><strong>Read-through</strong></td><td>Same as cache-aside for the reader. The cache can merge parallel misses on one key.</td><td>Database holds every write.</td><td>Until TTL or delete.</td></tr>
+<tr><td><strong>Write-through</strong></td><td>Write waits for cache and database.</td><td>Database holds every write.</td><td>Low: both stores updated.</td></tr>
+<tr><td><strong>Write-around</strong></td><td>Write waits for the database only. First read after a write is a miss.</td><td>Database holds every write.</td><td>Old entry stays until you delete it or the TTL ends.</td></tr>
+<tr><td><strong>Write-behind</strong></td><td>Write waits for the cache only, which is the fastest.</td><td>Weakest: acknowledged writes live only in cache memory until the flush.</td><td>The database lags behind the cache.</td></tr>
+<tr><td><strong>Refresh-ahead</strong></td><td>Readers rarely wait for a load.</td><td>Database holds every write.</td><td>Bounded by the refresh interval.</td></tr>
+</tbody></table></div>
+<p>The policies also grow in steps. Each one adds a feature and a new cost.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Ladder from cache-aside to write-behind"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Read-through</strong></td><td>One place for loading code, and one load per key at a time.</td><td>The cache layer must know your data source.</td></tr>
+<tr><td><strong>2. Write-around</strong></td><td>Cache is not filled with data that is written but never read.</td><td>Stale entry unless you delete it. Extra miss after each write.</td></tr>
+<tr><td><strong>3. Refresh-ahead</strong></td><td>No slow read when a hot key expires.</td><td>Reloads for keys that nobody reads again.</td></tr>
+<tr><td><strong>4. Write-behind</strong></td><td>Fast writes, and fewer database writes through batching.</td><td>Possible data loss, and ordering rules to keep.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>read-through:
+  value = cache.get(key)
+  cache, on miss: row = loader(key); store(key, row)
+  parallel misses on one key wait for the same load
+
+write-around:
+  database.update(key, value)
+  cache.delete(key)    (or accept staleness until the TTL)
+
+write-behind:
+  cache.set(key, value); mark key dirty; return ok
+  every 1 s or 100 keys:
+    for each dirty key: database.update(key, latest value)</code></pre>
+<p>Write-behind is the policy with real design work. Three writes to one key become one database write, because only the latest value is flushed. That saves load, but a database trigger or audit log never sees the steps in between.</p>
+<p>Ordering needs care. Flush one key in the order of its writes. Writes to different keys may be reordered, so do not rely on this for data that must change together. If the flush fails, retry it, and bound the queue so a slow database does not fill the cache memory.</p>
+<p>Refresh-ahead only helps keys that are read often. Reload when a read arrives after, for example, 80 percent of the TTL. If the reload fails, keep serving the old value until the hard expiry.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Write-behind:</strong> if the cache node dies before the flush, writes that were already acknowledged are lost. The client was told "ok" for nothing.</li>
+<li><strong>Write-behind:</strong> other systems that read the database directly see old data until the flush.</li>
+<li><strong>Write-around:</strong> if you forget the delete, readers get the old value until the TTL ends.</li>
+<li><strong>Read-through:</strong> your cache layer now depends on your database and its credentials.</li>
+<li><strong>Refresh-ahead:</strong> extra database load from keys that were never read again.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not use write-behind for money, orders or anything you must not lose, unless the cache itself is replicated or the writes are first saved in a durable log. Do not use refresh-ahead for cold or long-tail keys, because the reloads cost more than the misses they avoid.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Durable queue in front:</strong> write to a log or queue first, then update the database from it. This keeps the speed and removes most of the loss risk.</li>
+<li><strong>Replicated cache:</strong> a second copy of dirty data survives one node failure, but not a failure of both.</li>
+<li><strong>Soft TTL:</strong> serve the old value for a short time while one request reloads it.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A counter is incremented 1000 times per second and the cache flushes once per second. What does write-behind do to the database load, and what do you lose if the node dies just before a flush?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

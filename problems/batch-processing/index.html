@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Batch processing: map, shuffle, reduce · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Batch processing: map, shuffle, reduce</h1>
+<p class="lead">One machine reads a 5 TB log to count requests per user, and the job takes more than a day.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a large, fixed input cannot be read and aggregated by one machine in a useful time.</p>
+<p><strong>Fix:</strong> split the input into chunks, run map tasks in parallel, shuffle the pairs so that all values of a key meet, reduce per key and write the output.</p>
+<p><strong>Price:</strong> a costly network shuffle, one slow reducer when a key is hot, and a result that is only as fresh as the last run.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>The read speed of one machine is a hard limit. At 50 MB/s, 5 TB takes about 27 hours before any counting is done. More cores on the same disk do not help much, because the disk is the bottleneck.</p>
+<p>The work itself splits well: counting a chunk does not depend on other chunks. Only the final grouping by key needs data from all chunks. That is why the model has a parallel phase, a regrouping phase and a second parallel phase.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Batch and stream processing compared"><table>
+<thead><tr><th>Aspect</th><th>Batch</th><th>Stream</th></tr></thead>
+<tbody>
+<tr><td><strong>Latency</strong></td><td>Minutes to hours, until the run ends.</td><td>Seconds or less, results update all the time.</td></tr>
+<tr><td><strong>Input</strong></td><td>Bounded: a fixed set of files or tables.</td><td>Unbounded: events keep arriving.</td></tr>
+<tr><td><strong>Completeness</strong></td><td>The run sees all of its input, so the result is exact for that input.</td><td>Late or out-of-order events must be handled with windows and watermarks.</td></tr>
+<tr><td><strong>Reprocessing</strong></td><td>Run the same job again on the same input, for example after a bug fix.</td><td>Replay the log from an old offset, and rebuild the state.</td></tr>
+</tbody></table></div>
+<p>The two are not enemies. Many systems keep a stream for fresh numbers and a nightly batch to correct them.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>map(line):
+  emit(line.user, 1)
+
+shuffle:
+  reducer = hash(key) mod number_of_reducers
+  send each pair to its reducer, group values by key
+
+reduce(user, values):
+  emit(user, sum(values))
+
+write:
+  write result to a temp file, then rename it to part-N</code></pre>
+<div class="compare" tabindex="0" role="region" aria-label="Steps from one machine to a full job"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. One machine</strong></td><td>Simple code, no coordination.</td><td>Time grows with the input size.</td></tr>
+<tr><td><strong>2. Split and map</strong></td><td>Many chunks are read and mapped at once.</td><td>A scheduler, and tasks that can run anywhere.</td></tr>
+<tr><td><strong>3. Shuffle</strong></td><td>All values of a key arrive at one reducer.</td><td>Network and disk traffic across the cluster.</td></tr>
+<tr><td><strong>4. Reduce and write</strong></td><td>One result per key, written as output files.</td><td>The job waits for the slowest reducer.</td></tr>
+<tr><td><strong>5. Rerun failed tasks</strong></td><td>A lost machine does not kill the job.</td><td>Tasks must be deterministic and safe to run twice.</td></tr>
+</tbody></table></div>
+<p>With many machines, some task will fail during a long job. The scheduler does not fix it: it starts the same task again on another machine. This only works if the task gives the same output every time, and if a half-written output from the first try does not leak. Writing to a temp file and renaming it at the end gives that.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Data skew:</strong> one hot key puts most rows on one reducer. The other reducers finish early and the job waits.</li>
+<li><strong>Shuffle:</strong> the most expensive step. Map output is written to disk and sent over the network to every reducer.</li>
+<li><strong>Freshness:</strong> the result is only as new as the last run. Events after the start of the run are not in it.</li>
+<li><strong>Small jobs:</strong> starting tasks and moving data has a fixed cost, so a small input can be slower than one process.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the input fits on one machine, use one process or a SQL query. It is simpler and often faster. If users need numbers within seconds, use a stream. If you need single-row lookups, use a database: a batch job is built for scanning everything, not for finding one record.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Combiner:</strong> sum on the map side first, so each mapper sends one pair per key, not one per row.</li>
+<li><strong>Salting a hot key:</strong> add a random suffix to the key, reduce in parts, then merge the parts in a small second job.</li>
+<li><strong>Stream processing:</strong> keep running totals as events arrive, when freshness matters more than a simple model.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A job counts requests per user, and one bot account sent 40% of all requests. Which task is the slowest, and how would you spread its work?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

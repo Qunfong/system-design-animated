@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Row store or column store · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Row store or column store</h1>
+<p class="lead">A report sums one column over a billion rows in the live database. It takes minutes and slows the shop.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a row-oriented database stores whole rows together, so a query that needs one column still reads every column of every row. On a big table this is slow and competes with live traffic.</p>
+<p><strong>Fix:</strong> copy the data into a column-oriented store built for analytics, and run the reports there.</p>
+<p><strong>Price:</strong> the copy is a little stale, single-row updates and lookups are slow in the column store, and you run a second system.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An OLTP database (online transaction processing) is built for many small requests: find one order, update one account. Storing a row in one place makes this cheap. Analytics (OLAP, online analytical processing) asks the opposite: few queries, each reading a few columns across a huge number of rows.</p>
+<p>A column store keeps each column in its own place. A query reads only the columns it names. Values in one column look alike, so they compress well. Run-length encoding stores a value and a count, and dictionary encoding replaces long values with small numbers. The engine also works on batches of values at once, which suits modern CPUs.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Row store and column store compared"><table>
+<thead><tr><th></th><th>OLTP row store</th><th>OLAP column store</th></tr></thead>
+<tbody>
+<tr><td><strong>Access pattern</strong></td><td>Few rows, all columns.</td><td>Many rows, few columns.</td></tr>
+<tr><td><strong>Writes</strong></td><td>Cheap single-row insert and update.</td><td>Best in large batches. One-row change is costly.</td></tr>
+<tr><td><strong>Compression</strong></td><td>Modest: mixed values in one row.</td><td>Strong: similar values side by side.</td></tr>
+<tr><td><strong>Typical queries</strong></td><td>Lookup by key, update an order, a short transaction.</td><td>Sum, count, group by, trends over months.</td></tr>
+<tr><td><strong>Freshness</strong></td><td>Always current: it is the source of truth.</td><td>A copy: seconds to hours behind.</td></tr>
+</tbody></table></div>
+<p>An index (see the indexing page) helps a row store find rows, but a report that touches most rows still reads most of the table.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>row store, SUM(amount):
+  for each row: read id, user, amount, city, time
+                keep amount
+
+column store, SUM(amount):
+  read only the amount column, in batches
+  skip user, city, time
+
+feeding the copy:
+  CDC:   stream each change from the log, apply in small batches
+  batch: load the day's changes on a schedule (ETL)</code></pre>
+<p>Keep writing to the row store. It stays the source of truth, and the column store is a read-only copy for reports.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Staleness:</strong> a report can miss the latest changes. Say how old the data may be.</li>
+<li><strong>Slow point work:</strong> a row is spread over many column chunks, so a lookup by id or a single update is slow.</li>
+<li><strong>A second system:</strong> pipeline, schema changes to keep in step, monitoring, and a second copy of the data.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the table is small, or reports are rare, a read replica or a good index is enough. If users need numbers that include the last second, report from the primary or accept a slower query. Do not move the source of truth to a column store for an app that mostly updates single rows.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Read replica:</strong> moves reports off the primary, but it is still a row store and still scans all columns.</li>
+<li><strong>Pre-computed summaries:</strong> a rollup table updated as data arrives. Fast, but only for questions you planned.</li>
+<li><strong>Hybrid databases:</strong> keep a row store and a column copy in one product. Easier to run, but check the freshness and load limits.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The finance team wants a dashboard of today's revenue that is never more than one minute old, and support wants to open one order by id. Which store serves which, and what lag would you promise?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time-series data · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Time-series data</h1>
+<p class="lead">Millions of metric points per second go into a general table with a B-tree index, writes slow down, disk fills up and old data stays.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> metrics arrive in time order and are almost never updated, but a general table treats every point as a random row with its own index entry. Writes cost I/O, storage grows, and deleting old rows is slow.</p>
+<p><strong>Fix:</strong> store points in time chunks that are only appended to, compress them with deltas, keep coarser rollups for old data, and delete by dropping whole chunks.</p>
+<p><strong>Price:</strong> a limit on how many different series you can keep, lost detail in old data, and weak support for updates and joins.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A time series is a stream of (series, timestamp, value) points. The pattern is simple: nearly all writes are new points at the current time, reads ask for a time range, and old data loses value. A B-tree on a general table is built for random reads and updates, so it pays for features this load never uses. The <a href="../btree-vs-lsm/index.html">B-tree vs LSM</a> page shows why random index updates are expensive at high write rates.</p>
+<p>Deleting is the second pain. A <code>DELETE</code> of old rows touches every row and every index entry, and the space is freed only later.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Retention tiers compared"><table>
+<thead><tr><th>Tier</th><th>Resolution</th><th>Kept for</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td><strong>Raw</strong></td><td>10 seconds</td><td>7 days</td><td>Debugging a live incident.</td></tr>
+<tr><td><strong>Rollup 1 min</strong></td><td>1 minute</td><td>30 days</td><td>Dashboards and alerts over weeks.</td></tr>
+<tr><td><strong>Rollup 1 hour</strong></td><td>1 hour</td><td>1 year</td><td>Capacity planning and trends.</td></tr>
+</tbody></table></div>
+<p>The numbers are examples. You choose them from the questions people ask about old data.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<div class="compare" tabindex="0" role="region" aria-label="From simple to complex"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Time chunks</strong></td><td>Append-only writes into a small newest chunk, and range queries open only the chunks they need.</td><td>Late points reach an old chunk, and queries over many chunks must merge results.</td></tr>
+<tr><td><strong>2. Compression</strong></td><td>Delta and delta-of-delta for timestamps, XOR for floats. Often several times smaller.</td><td>CPU to decode, and ratios depend on how regular the data is.</td></tr>
+<tr><td><strong>3. Rollups</strong></td><td>Cheap long-range queries on 1 minute and 1 hour data.</td><td>Raw detail is lost, and a rollup job must run and be correct.</td></tr>
+<tr><td><strong>4. Retention</strong></td><td>Old chunks removed with one drop, freeing space at once.</td><td>Deleted data cannot be rebuilt, so tiers must be decided first.</td></tr>
+</tbody></table></div>
+<pre><code>write(series, ts, value):
+  chunk = chunk_for(ts)
+  chunk.append(series, ts, value)
+
+store timestamps 1000, 1010, 1020, 1030:
+  delta:           1000, +10, +10, +10
+  delta of delta:  1000, +10, 0, 0
+
+every hour:
+  rollup(raw -> 1 min) ; rollup(1 min -> 1 hour)
+  for chunk in chunks where chunk.end &lt; now - retention:
+    drop(chunk)</code></pre>
+<p>Dropping a chunk is a metadata change plus removing a file or partition. No row is visited.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Cardinality:</strong> a series is one unique combination of metric name and label values. Every series has index and memory cost, so the number of series is the real limit, not the number of points.</li>
+<li><strong>Lost detail:</strong> a 1-hour average hides a 30-second spike. Keep max and count next to the average if spikes matter.</li>
+<li><strong>Late and out-of-order points:</strong> they must be accepted into an older chunk or rejected after a time limit.</li>
+<li><strong>Weak at the rest:</strong> few updates, limited joins and no strong transactions across series.</li>
+</ul>
+<div class="compare" tabindex="0" role="region" aria-label="Series cardinality examples"><table>
+<thead><tr><th>Labels</th><th>Values</th><th>Series (worst case)</th></tr></thead>
+<tbody>
+<tr><td><code>host</code></td><td>500</td><td>500</td></tr>
+<tr><td><code>host</code>, <code>endpoint</code></td><td>500 x 40</td><td>20,000</td></tr>
+<tr><td><code>host</code>, <code>endpoint</code>, <code>user_id</code></td><td>500 x 40 x 2,000,000</td><td>40 billion</td></tr>
+</tbody></table></div>
+<p>In practice only combinations that really occur become series, but a user id label grows with your users and never stops. Put such values in logs or traces, not in labels.</p>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If you have a few thousand points per second, a normal table with an index on (series, time) and partitions by month is enough. Also do not use it for records that change after the fact, such as orders, or for data you must join often.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Time-partitioned tables:</strong> keep your relational database, and partition by time so old data can be dropped by partition.</li>
+<li><strong>LSM-based stores:</strong> sequential writes and good compression, with background merging as the price.</li>
+<li><strong>Columnar analytics stores:</strong> good for wide scans and aggregates over events, when you need rich queries more than fast point writes.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A team adds <code>request_id</code> as a label to a latency metric. What happens to the number of series, and where would you put this value instead?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

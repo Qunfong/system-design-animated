@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fan-out on write or on read · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Fan-out on write or on read</h1>
+<p class="lead">A user opens a timeline that mixes the posts of 500 accounts they follow, and some accounts have millions of followers.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a feed joins many authors into one list. Build it when the reader opens it and reads are slow. Build it when the author posts and one post can cost millions of writes.</p>
+<p><strong>Fix:</strong> push each post into follower timelines for normal accounts, pull the posts of very large accounts at read time, and merge the two.</p>
+<p><strong>Price:</strong> two code paths, a merge on every read, and a threshold to tune.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A feed is a join between "who I follow" and "what they posted". You can do the join late (fan-out on read) or early (fan-out on write). Either way the work is the same size. You only choose when you pay for it.</p>
+<p>The right moment depends on the ratio. Feeds are read much more often than they are written, so paying at write time is usually cheaper in total. But the cost of a write grows with the number of followers, and followers are very uneven: a few accounts have millions.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Pull, push and hybrid fan-out compared"><table>
+<thead><tr><th>Approach</th><th>On write</th><th>On read</th><th>What is stored</th><th>Weak spot</th></tr></thead>
+<tbody>
+<tr><td><strong>Fan-out on read (pull)</strong></td><td>One insert into the posts store.</td><td>Fetch recent posts of every followed account, merge, sort.</td><td>Posts only. Optionally a cache of the merged result per user.</td><td>Read cost grows with the number of follows. Slow, and repeated on every open.</td></tr>
+<tr><td><strong>Fan-out on write (push)</strong></td><td>Insert the post, then add its id to every follower's timeline.</td><td>Read one timeline, then load the posts by id.</td><td>Posts, plus one list of post ids per user, kept in a fast store.</td><td>A post with millions of followers causes millions of writes. Followers who never return still get them.</td></tr>
+<tr><td><strong>Hybrid</strong></td><td>Push for accounts below a follower threshold. Only insert for large ones.</td><td>Read the pushed timeline, fetch recent posts of the large accounts you follow, merge.</td><td>Posts, timelines of ids, and the list of large accounts per user.</td><td>Two paths to build and test, and a merge on every read.</td></tr>
+</tbody></table></div>
+<p>The timeline holds post ids, not full posts. This keeps each push small, and a deleted or edited post is read from one place.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From simple to complex, step by step"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Pull on read</strong></td><td>Nothing beyond the posts store. Simple to build and always fresh.</td><td>Read time grows with the number of follows.</td></tr>
+<tr><td><strong>2. Push on write</strong></td><td>A prebuilt timeline per user. Reads become one lookup.</td><td>Write cost grows with followers. Storage for every list.</td></tr>
+<tr><td><strong>3. Trim and prioritise</strong></td><td>Keep only the latest few hundred ids per list. Push to active users first, rebuild for the rest when they return.</td><td>A rebuild path for returning users, and a limit on how far back the feed goes.</td></tr>
+<tr><td><strong>4. Hybrid</strong></td><td>Large accounts are pulled at read time, so one post stays one write.</td><td>Two paths, a merge, and a threshold to tune.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on new post by author A:
+  save post
+  if followers(A) &lt; THRESHOLD:
+    enqueue job: for each follower F of A
+      add post id to timeline(F), keep latest N
+  else:
+    do nothing more      // large account, pulled later
+
+on open feed for user U:
+  ids = read timeline(U)
+  big = accounts U follows that are above THRESHOLD
+  recent = latest posts of each account in big
+  return merge_by_time(ids + recent), top 20</code></pre>
+<p>The push should run through a queue, not inside the request that saves the post. The author gets an answer fast, and workers copy the id to followers at their own speed. This is also why a new post may reach followers a few seconds later. Read about queues and streams for how to size and retry those workers.</p>
+<p>The threshold is a tuning choice. A bigger threshold means more writes but fewer merges at read time.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Write amplification:</strong> one post becomes one write per follower, so a burst of posts by big accounts can fill the queue.</li>
+<li><strong>Memory and storage:</strong> a timeline per user, mostly for users who rarely come back.</li>
+<li><strong>Consistency work:</strong> deletes, edits, blocks and unfollows must be applied to timelines, or filtered when you read.</li>
+<li><strong>Read path:</strong> in the hybrid, every read does a merge and a few extra lookups, so its latency depends on how many large accounts a user follows.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If users follow a few dozen accounts and the numbers are small, pull on read with a good index is enough, and it is much simpler. Add push when read latency or database load shows the problem. Do not build a hybrid before you have accounts large enough to need it.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Cache the merged feed:</strong> a short cache per user takes pressure off pull on read, but it goes stale and costs memory.</li>
+<li><strong>Ranked feeds:</strong> if the order is not strictly by time, a ranking step runs after the merge. Candidates still come from the same push and pull paths.</li>
+<li><strong>Push only to active users:</strong> skip users who have not opened the app for a while, and build their feed on return.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>An account grows from 10,000 to 3 million followers. What happens to the write queue when it posts, and what do you change so its followers still see the post quickly?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

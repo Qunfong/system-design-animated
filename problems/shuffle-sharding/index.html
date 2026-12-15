@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cells and shuffle sharding · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Cells and shuffle sharding</h1>
+<p class="lead">One noisy or poisonous customer brings down the shared fleet, and every customer sees the outage.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> in a shared fleet, one customer with a bad request or a traffic flood can take down every worker, so the blast radius is all customers.</p>
+<p><strong>Fix:</strong> split the system into cells, each a full independent copy that serves a subset of customers. Inside a pool of workers, give each customer a small random subset of them (shuffle sharding).</p>
+<p><strong>Price:</strong> extra copies, a routing layer, rebalancing work, and clients that retry on another worker.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A shared fleet is the cheapest design, and it works until one customer is different. A request that crashes a parser, a retry storm or a huge batch job uses the same workers as everyone else. Load balancing spreads the damage to every worker, so one customer's bug becomes everybody's outage.</p>
+<p>Bulkheads limit damage by splitting resources. Cells and shuffle sharding take the idea further: they decide how customers map to resources, so a failure can reach only a small part of them.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Shared fleet, cells and shuffle sharding compared"><table>
+<thead><tr><th>Design</th><th>Blast radius</th><th>Cost</th><th>Complexity</th><th>Routing needed</th></tr></thead>
+<tbody>
+<tr><td><strong>Shared fleet</strong></td><td>All customers.</td><td>Lowest: one pool, high use.</td><td>Low.</td><td>Plain load balancer.</td></tr>
+<tr><td><strong>Cells</strong></td><td>One cell, such as 1 in N of customers.</td><td>High: N full copies, less sharing of spare capacity.</td><td>High: deploy, monitor and rebalance N cells.</td><td>A router that maps a customer to a cell.</td></tr>
+<tr><td><strong>Shuffle sharding</strong></td><td>Tiny: fully affects only customers with the same worker set.</td><td>Medium: one pool, some spare capacity for failures.</td><td>Medium: assignment logic, smart clients.</td><td>Each customer is mapped to its own worker set.</td></tr>
+</tbody></table></div>
+<p>Cells and shuffle sharding combine well: use cells for the large split, and shuffle sharding inside a cell.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>cells:
+  cell = lookup(customer_id)
+  forward request to that cell
+  each cell has its own workers, queues and data
+
+shuffle sharding, 8 workers, 2 per customer:
+  workers_of(customer) = pick 2 of 8 using hash(customer_id)
+  client tries worker 1; on failure tries worker 2</code></pre>
+<p>With 8 workers and 2 per customer there are 28 possible pairs (8 x 7 / 2). Take a poison customer with the pair (w2, w5). Of the other customers, about 1 in 28 has the same pair and loses both workers. About 12 in 28 share exactly one worker and can retry on the other. About 15 in 28 share none and see nothing.</p>
+<p>The gain grows fast with the pool size. With 100 workers and 5 per customer there are about 75 million combinations, so a full overlap is very rare.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From shared fleet to shuffle sharding"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Shared fleet</strong></td><td>Simple and cheap, one pool.</td><td>One customer can hurt all.</td></tr>
+<tr><td><strong>2. Cells</strong></td><td>Failure stays inside one cell.</td><td>N copies and a router.</td></tr>
+<tr><td><strong>3. Shuffle sharding</strong></td><td>Overlap between customers is small.</td><td>Client retries and assignment logic.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Routing layer:</strong> the router sits in front of every cell, so it must be small, stateless and highly available. If it holds shared state, it becomes the new single point of failure.</li>
+<li><strong>Cell sizing:</strong> big cells give a big blast radius, tiny cells waste capacity and add operations work. Set a maximum cell size and add cells as you grow.</li>
+<li><strong>Rebalancing:</strong> moving a customer to another cell means moving its data while it is live. Plan it, and test it before you need it.</li>
+<li><strong>Smart clients:</strong> shuffle sharding only works if a client tries its other worker after a failure, with backoff and a retry limit. Otherwise the customer who shares one worker with the poison still sees errors.</li>
+<li><strong>Capacity:</strong> spare capacity must exist inside each worker set, or the retry load will overload the healthy worker.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If you have a few trusted customers, or one tenant, a shared fleet with rate limits is enough. Do not build cells before you have the deploy and monitoring tools to run many copies. The cheaper first step is a bulkhead per customer class, such as one pool for large customers and one for small ones.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Bulkheads and per-tenant limits:</strong> cap the share of threads, connections or rate one customer can use.</li>
+<li><strong>Request validation and quarantine:</strong> detect a poison request type and drop it before it reaches workers.</li>
+<li><strong>Canary cell:</strong> release a new version to one small cell first, so a bad release also has a small blast radius.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You have 10 workers and give each customer 3 of them. How many different worker sets exist, and what happens to a customer that shares two workers with the poison customer if its client never retries?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

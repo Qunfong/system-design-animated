@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gossip and failure detection · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Gossip and failure detection</h1>
+<p class="lead">A 1,000-node cluster must know who is alive, and one central checker is a bottleneck and a single point of failure.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> every node needs a view of who is alive. A central checker does not scale and can fail. All-to-all heartbeats cost n squared messages per round.</p>
+<p><strong>Fix:</strong> each node talks to a few random peers per round and merges what it hears, so news spreads like an epidemic. Failure detection runs on top: heartbeat counters, or SWIM-style probes with a suspect state.</p>
+<p><strong>Price:</strong> views are only eventually equal, slow nodes can look dead, and the metadata that travels with gossip must stay small.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A node cannot tell a dead peer from a slow peer or a lossy link. All it sees is a missing answer. So every detector is a guess, and the design question is how to make cheap guesses that are rarely wrong.</p>
+<p>The cost of knowing grows with the cluster. If every node must hear from every node, work grows with n squared. If one node hears from all, that node is the limit. Gossip breaks this: each node does constant work per round, and the whole cluster still learns in about log n rounds.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Failure detection approaches compared"><table>
+<thead><tr><th>Approach</th><th>Messages per round</th><th>Detection speed</th><th>False positives</th></tr></thead>
+<tbody>
+<tr><td><strong>Central checker</strong></td><td>n, all into one node.</td><td>Fast: one timeout.</td><td>Many if the checker or its network is overloaded. It is also a single point of failure.</td></tr>
+<tr><td><strong>All-to-all heartbeat</strong></td><td>n x (n-1).</td><td>Fast: one timeout.</td><td>Each node judges alone, so views differ. A lossy link marks a healthy node dead.</td></tr>
+<tr><td><strong>Gossip heartbeat counters</strong></td><td>About n x fanout.</td><td>Slower: spread time plus a generous timeout.</td><td>Fewer than all-to-all if the timeout is long, but late news looks like a failure.</td></tr>
+<tr><td><strong>SWIM with indirect probes</strong></td><td>About n probes per period, plus a few extra only when an ack is missing.</td><td>Bounded and independent of cluster size, plus the suspect timeout.</td><td>Lowest: other nodes probe too, and the suspect state gives the node time to answer.</td></tr>
+</tbody></table></div>
+<p>The ladder below shows how the design grows, and what each step costs.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From central checker to SWIM with suspect state"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>Central checker</strong></td><td>One place that sees everything.</td><td>Bottleneck and single point of failure.</td></tr>
+<tr><td><strong>All-to-all</strong></td><td>No central node.</td><td>n squared messages.</td></tr>
+<tr><td><strong>Gossip counters</strong></td><td>Constant work per node, spread in about log n rounds.</td><td>Slow detection, timeout to tune, tables that grow with the cluster.</td></tr>
+<tr><td><strong>SWIM probes</strong></td><td>Detection time that does not grow with n, and indirect probes.</td><td>A more complex protocol with several timers.</td></tr>
+<tr><td><strong>Suspect state, incarnation</strong></td><td>A slow node can refute a wrong verdict.</td><td>Dead is declared later by the suspect timeout.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>gossip round, every T seconds:
+  peers = pick k random members
+  for p in peers: send(p, my_table)
+
+on receive(table):
+  for each node x in table:
+    if table[x].counter &gt; mine[x].counter:
+      mine[x] = table[x]; mine[x].changedAt = now()
+
+each node bumps its own counter every round
+x is suspect if now() - mine[x].changedAt &gt; T_fail</code></pre>
+<p>Every node raises only its own counter. Taking the higher number per row is a merge that gives the same result in any order, so duplicates and late messages do no harm.</p>
+<pre><code>SWIM probe, every period T:
+  target = next member in a shuffled list
+  ping(target)
+  if no ack in a short timeout:
+    ask k other members: ping-req(target)
+    if no ack comes back either:
+      mark target suspect (incarnation i), gossip it
+  after S seconds as suspect, with no refutation: dead
+
+rules, the highest incarnation wins:
+  alive(i) beats suspect(j) only if i &gt; j
+  suspect(i) beats alive(j) if i &gt;= j
+  only the node itself raises its own incarnation
+  confirmed dead overrides the rest</code></pre>
+<p>Probe news is not sent in separate rounds. SWIM piggybacks updates on the ping and ack messages it already sends, so spreading news costs no extra packets.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>False positives:</strong> a long GC pause, a busy CPU or a lossy link looks like death. Indirect probes and the suspect timeout reduce this, they do not remove it.</li>
+<li><strong>Eventual views:</strong> two nodes can disagree about who is alive for several rounds. Never use gossip to decide who is the single leader.</li>
+<li><strong>Detection delay:</strong> dead is declared after the probe period plus the suspect timeout, not at the first missed ack.</li>
+<li><strong>Metadata size:</strong> messages carry node state, and growing tables or large payloads slow every round. Gossip small facts and fetch big ones elsewhere.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>For a small group of a few nodes, a plain heartbeat to a replicated coordinator is simpler. When the cluster must agree on one answer, such as one leader or one config, use consensus. Gossip tells you what nodes probably think, consensus makes them agree.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Phi accrual detector:</strong> instead of a fixed timeout it outputs a suspicion level based on the observed spacing of heartbeats, so it adapts to a slow network.</li>
+<li><strong>Adaptive timeouts:</strong> a node that is itself slow or overloaded gives its peers more time before suspecting them.</li>
+<li><strong>Membership through consensus:</strong> a small coordinator group keeps the list, and agents report to it. Strong agreement, but a limit on size.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A node freezes for 4 seconds in a GC pause and the suspect timeout is 5 seconds. What happens when it wakes up? What changes if the pause lasts 8 seconds?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

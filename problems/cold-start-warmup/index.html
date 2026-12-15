@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cold starts and warm-up · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Cold starts and warm-up</h1>
+<p class="lead">A new instance joins the load balancer, gets a full share of traffic, and answers in seconds instead of milliseconds.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a fresh instance is alive but not fast. Its caches are empty, its connection pools are closed, and its runtime has not optimized the hot code yet. If it gets a full share at once, the first requests are very slow.</p>
+<p><strong>Fix:</strong> warm the instance before it counts as ready, then let its share of traffic grow step by step.</p>
+<p><strong>Price:</strong> new capacity arrives later, and warm-up code is one more thing that can break or hurt production data.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>An instance can pass a "process is up" check long before it can serve at full speed. Several things are cold at the same time:</p>
+<ul>
+<li><strong>Caches:</strong> local and shared caches have no entries for this instance, so reads go to the database.</li>
+<li><strong>Pools:</strong> connection pools open connections lazily, and each first use pays for a TCP and TLS handshake.</li>
+<li><strong>JIT:</strong> on the JVM, hot methods run interpreted first and are compiled after many calls, so early requests burn more CPU.</li>
+<li><strong>Classes and lazy init:</strong> classes load and singletons start on first use, inside a user request.</li>
+</ul>
+<p>The autoscaler makes it worse. It adds an instance because the others are overloaded, but the new one is slow at first, so it adds little. Its slow answers also pile up as open requests and can push latency up for everyone.</p>
+<p>Each step of a typical fix adds something and costs something:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Warm-up steps from simple to complex"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Plain start</strong></td><td>Nothing. The instance takes traffic when the port opens.</td><td>Slow first requests, timeouts, retries.</td></tr>
+<tr><td><strong>2. Readiness gate</strong></td><td>No traffic until the instance says it is ready.</td><td>Slower start. A wrong check still lets it in too early.</td></tr>
+<tr><td><strong>3. Warm-up work</strong></td><td>Preload caches, open pool connections, run synthetic requests.</td><td>Warm-up code to maintain, and a risk of side effects.</td></tr>
+<tr><td><strong>4. Slow start ramp</strong></td><td>The balancer raises the instance's weight over minutes.</td><td>Capacity grows slowly, so you need headroom.</td></tr>
+<tr><td><strong>5. Pre-scale</strong></td><td>Instances exist before a known peak.</td><td>You pay for idle capacity and need a schedule.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>start instance
+  load config, open pool connections
+  preload hot cache keys
+  send synthetic requests that only read, until latency is stable
+  report ready only after all of the above
+
+balancer, when a target becomes ready:
+  weight = small
+  every interval: weight = weight + step
+  stop at full weight after the slow start window</code></pre>
+<p>The readiness check should test what matters: the pool has connections, the cache is loaded, the warm-up loop is finished. The slow start window should be longer than the time the runtime needs to reach steady speed, or the instance gets full load while it is still slow.</p>
+<p>These are the techniques you can combine:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Warm-up techniques compared"><table>
+<thead><tr><th>Technique</th><th>What it fixes</th><th>Cost</th><th>Risk</th></tr></thead>
+<tbody>
+<tr><td><strong>Readiness gate</strong></td><td>Traffic before the instance can serve.</td><td>Start takes longer.</td><td>A check that only tests "port open" gives false comfort.</td></tr>
+<tr><td><strong>Synthetic warm-up requests</strong></td><td>Cold code paths, JIT, lazy init, empty caches.</td><td>Warm-up code and start time.</td><td>Requests that write data or hit real customers.</td></tr>
+<tr><td><strong>Slow start ramp</strong></td><td>A cold or warming instance taking a full share.</td><td>Needs spare capacity during the ramp.</td><td>A window shorter than the real warm-up.</td></tr>
+<tr><td><strong>Pre-scale or minimum instances</strong></td><td>Scaling that is late for known peaks.</td><td>Paying for idle instances.</td><td>Schedule is wrong, or the peak moves.</td></tr>
+<tr><td><strong>Snapshot or AOT compilation</strong></td><td>Long start and JIT warm-up, by starting from a saved state or compiled code.</td><td>A more complex build and deploy.</td><td>Restored state can be stale or shared, such as seeds and connections. Peak speed may differ from JIT.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Time:</strong> instance start plus warm-up plus ramp can be several minutes. An autoscaler with a long start time is always late for a sudden spike.</li>
+<li><strong>Headroom:</strong> during the ramp the other instances carry most of the load, so they must not run hot.</li>
+<li><strong>Safety:</strong> a warm-up request that writes data, sends mail or hits a real payment API is an incident. Use read-only calls or a test path.</li>
+<li><strong>Wrong probes:</strong> a readiness probe that passes before the pool is filled puts the instance back in the same trap.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If an instance starts in a second and has no heavy local state, keep it simple: a good readiness check is enough. Warm-up work costs more than it saves for small services and for short-lived functions that are mostly idle anyway.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Rolling deploys with surge:</strong> start new instances before you stop old ones, so the fleet never drops below its needed capacity.</li>
+<li><strong>Shared cache:</strong> keep hot data in a shared cache so a new instance does not start empty.</li>
+<li><strong>Least-requests balancing:</strong> prefer instances with fewer open requests, so slow ones get less traffic by themselves.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your slow start window is 60 seconds, but a new instance needs about 3 minutes to reach normal latency. What happens during the ramp, and which two numbers would you measure to set the window?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

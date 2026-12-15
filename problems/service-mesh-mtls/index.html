@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service mesh and mTLS · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Service mesh and mTLS</h1>
+<p class="lead">200 services each carry their own retry, TLS and metrics code in four languages, and any pod inside the network is trusted.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> network behavior is copied into every service, so it differs in every language, and "inside the network" is treated as safe.</p>
+<p><strong>Fix:</strong> a proxy next to each workload handles retries, timeouts, metrics and mutual TLS. A control plane pushes the policy and issues short-lived identity certificates.</p>
+<p><strong>Price:</strong> an extra hop, memory per pod, one more component to upgrade, and a control plane you now depend on.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Each team adds a client library: retries here, timeouts there, TLS somewhere else. After a few years you have the same logic in Java, Go, Python and Node, with different defaults and different bugs. A fix means 200 releases.</p>
+<p>Trust is also weak. Many networks treat any caller inside as allowed. One compromised pod can then call every internal API, and the callee cannot tell who it is talking to.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Library, gateway and sidecar mesh compared"><table>
+<thead><tr><th>Option</th><th>Language independence</th><th>Consistency</th><th>Latency cost</th><th>Operational cost</th></tr></thead>
+<tbody>
+<tr><td><strong>Library per service</strong></td><td>None: one library per language.</td><td>Low: versions drift.</td><td>Lowest: in process.</td><td>Many releases to roll out a fix.</td></tr>
+<tr><td><strong>Gateway</strong></td><td>Full, but only for traffic that passes through it.</td><td>High at the edge, none for service to service calls.</td><td>One extra hop for edge traffic.</td><td>One shared system to run.</td></tr>
+<tr><td><strong>Sidecar mesh</strong></td><td>Full: the proxy does not care about the language.</td><td>High: one policy for all calls.</td><td>Extra proxy hops on every call.</td><td>High: proxies, control plane, certificates.</td></tr>
+</tbody></table></div>
+<p>A mesh also comes in a per-node proxy form. It uses less memory than a sidecar per pod, but many workloads then share one proxy.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>call from orders to payments:
+  app sends plain request to its local proxy
+  proxy applies policy: timeout, retry, route
+  proxy opens mTLS to the payments proxy
+    both sides show a certificate and check it
+  payments proxy checks authorization policy:
+    caller identity "orders" may call "payments"? allow or deny
+  payments proxy passes the request to the app
+
+control plane:
+  pushes routes, retry and timeout policy to all proxies
+  signs a short-lived certificate for each workload</code></pre>
+<p>The certificate carries a workload identity, such as a service account name. It expires after hours, so a stolen key is useful for a short time. Proxies renew it before it ends.</p>
+<p>Because proxies intercept traffic, the app code does not change. This is also why the mesh is hard to skip.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Latency and memory:</strong> two extra proxy hops per call and a proxy process in every pod.</li>
+<li><strong>Retry multiplication:</strong> if the app tries 3 times and the proxy tries 3 times, one failing call becomes 9 calls. Keep retries in one layer.</li>
+<li><strong>Critical dependencies:</strong> if the control plane or certificate issuance fails, running proxies keep their last policy, but certificates expire and new pods cannot join.</li>
+<li><strong>Upgrades:</strong> proxies must be updated, usually by restarting pods.</li>
+<li><strong>Identity is not permission:</strong> mTLS says which service is calling. It does not say which user may see this record. Keep user authorization in the app.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>With a handful of services, one language and a shared library you already trust, a mesh costs more than it gives. It is also a poor fit if no team can own the control plane and its on-call.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Shared library:</strong> simple and fast, if you keep to one or two languages and can upgrade often.</li>
+<li><strong>Per-node proxy:</strong> one proxy per machine, less memory, less isolation between workloads.</li>
+<li><strong>Network policy and plain TLS:</strong> limit which pods can connect, and terminate TLS in the app, without a full mesh.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The orders proxy and the app both retry 3 times, and payments is slow. How many calls can payments see for one user action, and where would you put the retry?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

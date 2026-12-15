@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chaos experiments and game days · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Chaos experiments and game days</h1>
+<p class="lead">The team believes the system survives the loss of a replica or a slow dependency, but has never tested it.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> resilience that was never tested is a belief. The first real test then happens in an outage, at the worst time.</p>
+<p><strong>Fix:</strong> inject a small, planned failure with a hypothesis, a limited blast radius and an abort rule. Fix what it shows, then widen the scope. Game days practise the human side.</p>
+<p><strong>Price:</strong> a small share of real users may see errors, and it needs observability, redundancy and time to fix findings.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Retries, failover and timeouts look right in a design review. They break on details: a timeout that is missing, a pool that is too small, a runbook that is out of date. These only show under real failure.</p>
+<p>Chaos engineering is an experiment, not random breakage. Each run has four parts: a steady-state metric (for example successful checkouts per minute), a hypothesis ("losing one cache node keeps it above 99%"), a failure injected with a small blast radius, and an abort condition. If the metric holds, the belief has evidence. If not, you found a gap while you were in control.</p>
+<p>The runs grow step by step, so each step needs more trust in the system and in your tooling.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps from staging to game day"><table>
+<thead><tr><th>Step</th><th>What it proves</th><th>Risk</th><th>Needs first</th></tr></thead>
+<tbody>
+<tr><td><strong>Staging experiment</strong></td><td>The failure handling works in principle.</td><td>Low. Staging is often too small or too different to be a real proof.</td><td>A metric and a way to stop the failure.</td></tr>
+<tr><td><strong>Production, small share of traffic</strong></td><td>It works with real traffic, data and load.</td><td>A few real users may see errors.</td><td>Observability, an abort switch and spare capacity.</td></tr>
+<tr><td><strong>Automated, recurring</strong></td><td>It still works after every change.</td><td>A bad run at a bad time, such as during a release.</td><td>Reliable abort, schedule rules and owners for findings.</td></tr>
+<tr><td><strong>Game day with on-call</strong></td><td>People, alerts and runbooks work, not only code.</td><td>Stress for people, and a wider failure than planned.</td><td>A written scenario, a facilitator and a safe time window.</td></tr>
+</tbody></table></div>
+<p>Do not run an experiment on a system with no redundancy. With one node and no failover, killing it is just an outage that you caused.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>experiment:
+  steady state: checkout success rate &gt;= 99%
+  hypothesis:   stop 1 of 2 cache nodes, rate stays &gt;= 99%
+  blast radius: 5% of users, 10 minutes
+  abort:        success rate &lt; 98% for 30 s -&gt; undo the failure
+run:
+  inject failure; compare metric with steady state
+  holds    -&gt; widen scope (more traffic, slower node, a zone)
+  breaks   -&gt; undo, fix the gap, run the same experiment again</code></pre>
+<p>In the picture, stopping one node holds. Slowing the other node shows a missing timeout, so the abort rule ends the run. After the fix (timeout and circuit breaker) the same failure holds.</p>
+<p>The abort rule is only as good as the metric behind it. Alert on the steady-state metric, not on a guess.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>User impact:</strong> a small share of real users can see errors or slow pages, even with a good abort rule.</li>
+<li><strong>Prerequisites:</strong> observability, redundancy, and a way to stop the failure fast.</li>
+<li><strong>Follow-up work:</strong> every finding needs an owner and a date, or the same gap returns.</li>
+<li><strong>People time:</strong> planning, a facilitator, and on-call hours for game days.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If you cannot see the steady-state metric, you have no result. If the system has a single point of failure that you already know about, fix it first: the experiment will only confirm it. Do not start with production when staging has never run an experiment.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Load and failover tests:</strong> planned tests of one known path, such as a database failover.</li>
+<li><strong>Fault injection in tests:</strong> a slow or failing fake dependency in integration tests.</li>
+<li><strong>Pre-mortems and design reviews:</strong> cheap, but they give opinions, not evidence.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your experiment kills one of three database replicas, but you have no alert on checkout success rate. What can you learn, what can go wrong, and what do you build first?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

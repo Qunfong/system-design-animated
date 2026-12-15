@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encryption at rest and envelope keys · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Encryption at rest and envelope keys</h1>
+<p class="lead">The disk is encrypted with one master key that lives next to the data, and a backup has just been stolen.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one master key that sits next to the data protects little: a stolen backup plus that key reveals everything, and rotating the key means re-encrypting terabytes.</p>
+<p><strong>Fix:</strong> envelope encryption. A data key (DEK) encrypts the data. A key encryption key (KEK) in a KMS or HSM encrypts the DEK. The wrapped DEK is stored next to the data.</p>
+<p><strong>Price:</strong> a KMS call to unwrap a key before reads, a new dependency to keep available, and a KEK you can never lose.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Encryption only helps if the key is somewhere the attacker cannot reach. A key stored on the same host, or in the same backup, adds a step but not a barrier.</p>
+<p>A second problem is size. If one key encrypts all the data, replacing that key means reading, decrypting and writing every byte again. Teams then avoid rotating, and old keys live for years.</p>
+<p>"Encrypted at rest" can mean different things. The scope decides which attacker you stop:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Encryption scopes compared"><table>
+<thead><tr><th>Scope</th><th>Stops</th><th>Does not stop</th><th>Speed</th><th>Search and indexes</th></tr></thead>
+<tbody>
+<tr><td><strong>Full disk</strong></td><td>A stolen disk or server.</td><td>Backups taken from the running system, database admins, app bugs.</td><td>Very small cost, often in hardware.</td><td>Unchanged.</td></tr>
+<tr><td><strong>Database or tablespace</strong></td><td>A stolen disk and usually a stolen backup file.</td><td>Database admins, app bugs.</td><td>Small cost.</td><td>Unchanged.</td></tr>
+<tr><td><strong>Application field</strong></td><td>The above, plus database admins and leaked dumps.</td><td>A bug in the app that decrypts for the wrong user.</td><td>Cost on every read and write of that field.</td><td>Broken: you cannot range scan, sort or LIKE on ciphertext.</td></tr>
+<tr><td><strong>Client-side</strong></td><td>Everyone on the server side, including the provider.</td><td>A compromised client device.</td><td>Cost on the client.</td><td>Server cannot search at all.</td></tr>
+</tbody></table></div>
+<p>None of them helps against an attacker who uses the running application with its normal rights. For that, the app must see less (least privilege), and access must be logged.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>write(record):
+  dek = new random 256-bit key (or reuse the one for this tenant)
+  nonce = new unique value, never reused with this dek
+  ciphertext = AEAD_encrypt(dek, nonce, record)
+  wrapped = KMS.encrypt(kek_id, dek)
+  store(ciphertext, nonce, wrapped)
+
+read(id):
+  wrapped = load(id).wrapped
+  dek = cache.get(id) or KMS.decrypt(wrapped)
+  return AEAD_decrypt(dek, nonce, ciphertext)
+
+rotate KEK:
+  for each stored wrapped DEK:
+    store(KMS.rewrap(old, new, wrapped))</code></pre>
+<p>The KEK never leaves the KMS or HSM. The app sends a small key to it and gets a small answer back. The KMS checks who asks and writes an audit entry for every call.</p>
+<p>Rotation touches only the wrapped DEKs, which are tiny. The data stays as it is. To also replace a DEK, you re-encrypt the data under that DEK only.</p>
+<p>One DEK per tenant, object or file limits the damage of a leaked key to that unit. The same step is what makes per-tenant deletion possible: destroy a tenant's DEK and its data is unreadable.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>KMS on the read path:</strong> each unwrap is a network call with latency and a rate limit. Cache unwrapped DEKs in memory for a short time, and never write them to disk.</li>
+<li><strong>Availability:</strong> if the KMS is down, cold reads fail. The KMS must be at least as available as the data it protects.</li>
+<li><strong>Losing the KEK:</strong> the data is gone for good. Use deletion windows, backups of key material the provider supports, and replicated keys for disaster recovery.</li>
+<li><strong>Nonce reuse:</strong> with AES-GCM, the same nonce under the same key leaks plaintext relations and can break authentication. Use a random 96-bit nonce with a limit on messages per key, or a counter.</li>
+<li><strong>Field encryption:</strong> blocks indexes and search on that field. Common workarounds are a separate keyed hash for exact match, or searching elsewhere.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the only risk is a lost laptop or a stolen disk in a datacenter, full-disk or database-level encryption from your platform is enough, and a KMS-wrapped key already sits behind it. Do not add field-level encryption for data that you must filter and sort on, unless the threat model really requires it.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Managed disk or database encryption:</strong> the cloud provider uses envelope keys for you. Cheap and good for stolen-media threats.</li>
+<li><strong>Tokenization:</strong> keep sensitive values in a small vault and store only tokens in the main database.</li>
+<li><strong>Secrets manager:</strong> for passwords and API keys, not for bulk data. See <a href="../secrets-management/index.html">secrets management</a>.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A tenant asks you to delete all their data, including backups. Backups are immutable for 90 days. How can per-tenant DEKs help, and what must you do with the wrapped DEK copies?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

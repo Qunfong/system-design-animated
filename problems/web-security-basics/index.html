@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XSS, CSRF and the browser's defences · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">XSS, CSRF and the browser's defences</h1>
+<p class="lead">A comment field renders raw HTML, so a script runs for every reader. A forged form on another site changes a user's email.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> the browser runs any script on your page and attaches your cookie to any request to your site, whoever started it.</p>
+<p><strong>Fix:</strong> encode all output for its context, limit script sources with a Content-Security-Policy, set cookie flags, and protect state-changing requests against forgery.</p>
+<p><strong>Price:</strong> every gap you leave stays open: one raw output, one weak policy or one write over GET is enough.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>The browser trusts the page it loaded. If attacker text ends up as markup, it is your code to the browser, with your origin and your cookies. That is XSS. CSRF is a different problem: the attacker runs no code on your site. They only make the victim's browser send a request, and the browser adds the session cookie by itself.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Four web attacks compared"><table>
+<thead><tr><th>Attack</th><th>Attacker needs</th><th>What it can do</th><th>Main defences</th></tr></thead>
+<tbody>
+<tr><td><strong>Stored XSS</strong></td><td>A place to save content that you show to others.</td><td>Run script as the victim: read the page, call your API, steal non-HttpOnly data.</td><td>Output encoding, CSP, HttpOnly cookies.</td></tr>
+<tr><td><strong>Reflected XSS</strong></td><td>A crafted link that the victim opens, where the page echoes a parameter.</td><td>The same as stored XSS, but one victim per link.</td><td>Output encoding, CSP, no raw echo of input.</td></tr>
+<tr><td><strong>CSRF</strong></td><td>A victim who is logged in, and cookies that are sent automatically.</td><td>Send state-changing requests as the victim. The attacker cannot read the answer.</td><td>SameSite cookies, anti-CSRF token, Origin check, no writes on GET.</td></tr>
+<tr><td><strong>Clickjacking</strong></td><td>A page that loads yours in a hidden frame.</td><td>Trick the victim into clicking your buttons.</td><td>CSP frame-ancestors, X-Frame-Options.</td></tr>
+</tbody></table></div>
+<p>HttpOnly does not stop XSS. It only stops the script from reading the cookie. The script can still send requests, and the browser adds the cookie.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>render(user_text, context):
+  HTML text  -> replace &lt; &gt; &amp; with entities
+  attribute  -> also encode quotes, always quote the value
+  JS string  -> escape as \uXXXX, or pass data as JSON in a data attribute
+  URL part   -> percent-encode, allow only http and https links
+
+response headers:
+  Content-Security-Policy: script-src 'self' 'nonce-R4nd0m'
+  Set-Cookie: sid=...; HttpOnly; Secure; SameSite=Lax
+
+on POST, PUT, PATCH, DELETE:
+  require anti-CSRF token in header or body
+  check Origin header equals our site
+GET never changes state</code></pre>
+<p>Use a template engine that escapes by default, and make raw output a loud, rare exception. Encode when you write the output, not when you save the input: the same text is safe or unsafe depending on where it lands.</p>
+<p>If you must allow user HTML, run it through a maintained sanitiser library with an allow-list. Do not write your own.</p>
+<div class="compare" tabindex="0" role="region" aria-label="How defences are added step by step"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Encode output</strong></td><td>User text is never parsed as markup. Stops most XSS.</td><td>Discipline in every template, and a different encoder per context.</td></tr>
+<tr><td><strong>2. Cookie flags</strong></td><td>HttpOnly hides the cookie from script, Secure keeps it on HTTPS, SameSite limits cross-site sending.</td><td>Cross-site embeds and some login flows need SameSite=None; Secure.</td></tr>
+<tr><td><strong>3. CSP</strong></td><td>The browser runs only scripts from allowed sources or with your nonce.</td><td>Inline scripts must move or get nonces. Rollout needs report-only mode first.</td></tr>
+<tr><td><strong>4. CSRF token and Origin check</strong></td><td>A forged request cannot carry a secret the attacker does not know.</td><td>Token handling in every form and API client.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Sanitising on input:</strong> it damages the stored data, and it cannot know every place the text will be used later. Encode on output instead.</li>
+<li><strong>SameSite=Lax:</strong> it still sends the cookie on a top-level GET navigation from another site. A GET that changes state is still open to forgery.</li>
+<li><strong>Token in localStorage:</strong> any XSS can read it. An HttpOnly cookie is safer for a session.</li>
+<li><strong>CSP with unsafe-inline:</strong> injected inline scripts run again, so you get little protection. Use nonces or hashes.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>An API that uses a bearer token in a header, with no cookies, is not open to classic CSRF, because the browser does not add the header by itself. It still needs XSS defences if a web page uses it. Do not add CSRF tokens just for habit where no cookie authenticates the request.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>SameSite=Strict:</strong> never sent cross-site, even on links. Safer, but a user who follows a link from email arrives logged out.</li>
+<li><strong>Trusted Types:</strong> a browser feature that blocks raw strings from going into dangerous DOM sinks.</li>
+<li><strong>Fetch metadata headers:</strong> the server rejects cross-site requests by reading Sec-Fetch-Site.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your cookie is HttpOnly and SameSite=Lax, and a stored XSS bug still exists. What can the script do to the logged-in reader, and why is the cookie flag not enough?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

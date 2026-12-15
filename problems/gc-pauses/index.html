@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garbage collection pauses and tail latency · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Garbage collection pauses and tail latency</h1>
+<p class="lead">The average is a healthy 20 ms, but every few minutes p99 jumps to 800 ms and instances drop out of the pool.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a stop-the-world garbage collection freezes every request thread at once. Callers see a timeout, health checks fail, and the load moves to instances that are about to pause too.</p>
+<p><strong>Fix, make pauses short and rare:</strong> create less garbage, size the heap with headroom, use a low-pause collector, and watch GC logs and pause metrics.</p>
+<p><strong>Price:</strong> more CPU and memory for the collector, a little less peak throughput, and tuning work that must be measured.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Most JVM collectors split the heap by object age. Most objects die young, so cleaning the young generation is cheap and short. Objects that survive several cycles are promoted to the old generation. When garbage piles up there, the collector must do much more work.</p>
+<p>The real driver is the allocation rate. A high rate fills the young generation fast, so more objects survive by chance and are promoted. Garbage in the old generation then forces a long cleanup.</p>
+<p>A pause is not only slow, it is also invisible from outside. A frozen process cannot answer, send heartbeats or renew a lease. To callers and to cluster membership it looks the same as a network failure.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Collector styles compared"><table>
+<thead><tr><th>Style</th><th>Pause behavior</th><th>Throughput cost</th><th>Memory overhead</th><th>Choose it when</th></tr></thead>
+<tbody>
+<tr><td><strong>Throughput-oriented, parallel</strong></td><td>Stop-the-world, many threads. Pauses grow with the heap and live data.</td><td>Lowest: no work beside the app.</td><td>Low.</td><td>Batch jobs and offline work, where total time matters and a pause does not.</td></tr>
+<tr><td><strong>Balanced, region-based</strong></td><td>Mostly short pauses, with a target you can set. Not a hard guarantee.</td><td>Moderate.</td><td>Moderate.</td><td>General services with medium heaps and a latency target in the tens or hundreds of ms.</td></tr>
+<tr><td><strong>Low-pause, concurrent</strong></td><td>Most work runs beside the app. Pauses are very short and do not grow with the heap.</td><td>Higher: extra CPU and some per-access cost.</td><td>Higher: it needs free headroom to keep up.</td><td>Large heaps and strict p99 goals, such as user-facing APIs.</td></tr>
+</tbody></table></div>
+<p>The names and defaults differ per JVM version and vendor. Check what your runtime offers before you decide.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>1. measure: enable GC logs, export pause time and allocation rate
+2. cut garbage:
+     reuse buffers, avoid boxing in hot paths,
+     return smaller response objects
+3. size the heap:
+     too small -> collections run all the time
+     too big   -> long pauses with a non-concurrent collector
+4. pick a collector that fits the p99 goal
+5. alert on pause time and on heap after collection</code></pre>
+<p>Start with step 2. Less garbage helps every collector, and it costs no extra memory.</p>
+<p>Keep the heap well above the live data. A nearly full heap causes back-to-back collections, and the app spends its time cleaning instead of working. Also make the health check and the lease timeout longer than the worst pause you accept, or at least tolerate one missed check.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>CPU:</strong> concurrent collectors run extra threads beside the application.</li>
+<li><strong>Memory:</strong> you pay for headroom, and heap plus off-heap memory (thread stacks, direct buffers, metadata) must fit the container limit. If it does not, the process is killed. It does not pause.</li>
+<li><strong>Effort:</strong> allocation work in hot code, and tuning that can break when load changes.</li>
+<li><strong>Risk:</strong> changing flags without a baseline. Compare pause time and p99 before and after each change.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>For batch jobs, a long pause does not matter, so a throughput collector is the right and cheaper choice. If the p99 spikes do not line up with pauses in the GC log, the cause is somewhere else, such as a slow dependency or a lock. Tuning the heap will not help then.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Hedged requests and retries to another instance:</strong> hide a single pause from the caller. See tail latency.</li>
+<li><strong>Rolling restarts and staggered deploys:</strong> avoid many instances in the same state at once.</li>
+<li><strong>Off-heap or pooled memory for big buffers:</strong> the collector has less to scan, but you manage the lifetime yourself.</li>
+<li><strong>More, smaller instances:</strong> each heap is smaller, and one pause hurts a smaller share of traffic.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A service holds a leader lease of 5 s and renews it every 2 s. A pause lasts 8 s. What can happen to the lease, and what does the old leader do when it wakes up?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

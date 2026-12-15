@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thread pool sizing and exhaustion · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Thread pool sizing and exhaustion</h1>
+<p class="lead">A dependency slows down, all 200 worker threads wait on it, and even the health check times out.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> in a thread-per-request server, a slow call keeps its thread. When the threads needed exceed the pool, requests queue up and every endpoint stops answering.</p>
+<p><strong>Fix, size and bound:</strong> compute the pool from rate x time, give blocking calls their own pool, bound the queue, reject the excess and put a timeout on every call.</p>
+<p><strong>Price:</strong> errors under overload, a size that goes stale when latency changes, and more threads that cost memory.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Little's law gives the number: threads busy = arrival rate x time in the system. At 1000 requests per second and 50 ms per call, 50 threads are busy and a pool of 200 looks generous. When the call takes 2 s, the same rate needs 2000 threads. The pool has 200, so it fills in about a fifth of a second and the rest wait in the queue.</p>
+<p>The health check and the endpoints that never touch the dependency use the same threads and the same queue. They wait behind the stuck requests and time out, so a load balancer may take the instance out of rotation although the process is fine.</p>
+<p>How to size depends on what the thread does. A CPU-bound task never waits, so more threads than cores only add context switches. A task that waits on I/O leaves the core free, so the pool can be larger, by the wait-to-compute ratio.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Pool and queue choices compared"><table>
+<thead><tr><th>Choice</th><th>Under overload</th><th>Memory</th><th>Latency</th><th>Risk</th></tr></thead>
+<tbody>
+<tr><td><strong>Fixed pool, unbounded queue</strong></td><td>Nothing is refused. The queue just grows.</td><td>Grows with the queue until an out-of-memory error.</td><td>Waiting time grows without limit.</td><td>Overload stays hidden until it is a crash.</td></tr>
+<tr><td><strong>Fixed pool, bounded queue, reject</strong></td><td>Excess calls fail at once.</td><td>Capped.</td><td>Capped by queue depth / throughput.</td><td>Callers must handle rejection. The limits need tuning.</td></tr>
+<tr><td><strong>Cached pool, new thread per task</strong></td><td>Threads keep being created.</td><td>Grows with every waiting call.</td><td>Fine at first, then context switches dominate.</td><td>The server dies from thread count, and the dependency gets even more load.</td></tr>
+<tr><td><strong>Pool per dependency</strong></td><td>Only the slow dependency rejects.</td><td>Capped, with some idle threads.</td><td>Unrelated endpoints stay fast.</td><td>Many sizes to choose and keep current.</td></tr>
+<tr><td><strong>Non-blocking I/O or virtual threads</strong></td><td>A waiting call holds no platform thread.</td><td>Small per waiting call.</td><td>Stays low while the dependency copes.</td><td>The dependency still needs a concurrency limit. Code that pins a thread, or blocks on a shared lock, still hurts.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>size the pool:
+  cpu-bound:  threads = cores (about)
+  io-bound:   threads = cores x (1 + wait / compute)
+  check:      threads &gt;= rate x time in system, at the worst latency you accept
+
+executor for the dependency:
+  threads  = 40
+  queue    = bounded, 5 slots
+  on full  = reject (fail at once, return a fallback or 503)
+
+call(dependency, request):
+  return dependency.call(request, timeout = 500 ms)</code></pre>
+<p>The timeout is what frees the thread. Without it, a hung call keeps its thread for as long as the dependency stays silent.</p>
+<p>Keep blocking calls off shared pools. A common pool, such as the default fork-join pool behind parallel streams, is sized near the core count, so a few blocking tasks can starve unrelated work that uses it.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Rejections:</strong> failing at once is the goal, but callers need a fallback, a retry with backoff or a clear error.</li>
+<li><strong>A size that goes stale:</strong> 40 threads give 800 calls per second at 50 ms and about 267 at 150 ms. Review sizes when latency changes, and watch pool usage and queue depth.</li>
+<li><strong>Threads are not free:</strong> each platform thread holds a stack, and thousands of them mean memory use and context switches.</li>
+</ul>
+<div class="compare" tabindex="0" role="region" aria-label="How to grow from one pool to non-blocking I/O"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. One pool</strong></td><td>Simple, works at normal latency.</td><td>One slow dependency stops everything.</td></tr>
+<tr><td><strong>2. Bounded queue and timeouts</strong></td><td>Overload becomes fast errors, and threads come back.</td><td>Errors for callers, limits to tune.</td></tr>
+<tr><td><strong>3. Pool per dependency</strong></td><td>Damage stays with one dependency.</td><td>Idle threads, more sizes to keep right.</td></tr>
+<tr><td><strong>4. Non-blocking or virtual threads</strong></td><td>Waiting no longer holds a thread, so concurrency can be far higher.</td><td>A new code style or runtime, and explicit limits on the dependency.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A batch job with no user waiting can use a deep queue, because only the finish time matters. A service that already uses non-blocking I/O end to end has no thread per waiting request, so tune concurrency limits and queue depth there and not thread counts.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Bulkheads:</strong> the isolation idea, covered on its own page.</li>
+<li><strong>Circuit breaker:</strong> stops calls to a dependency that is clearly failing.</li>
+<li><strong>Separate health check pool or port:</strong> liveness stays answerable, but it also hides real trouble, so keep it shallow.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A service handles 400 requests per second, and each makes one call that normally takes 100 ms. How many threads are busy? If the call takes 1 s, what happens to a pool of 100 threads?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

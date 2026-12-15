@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strangler fig migration · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Strangler fig migration</h1>
+<p class="lead">A ten-year-old monolith must be replaced, and a big-bang rewrite would take two years.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a full rewrite freezes features for years, and everything goes live on one risky cutover day.</p>
+<p><strong>Fix:</strong> put a routing facade in front of the old system, rebuild one capability at a time, and move traffic to it slice by slice. Switch off each old part when it has no traffic left.</p>
+<p><strong>Price:</strong> two systems run at the same time, the data needs a plan, and the facade is one more hop.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A big-bang rewrite has no value until it is finished, and it must copy ten years of behaviour that nobody wrote down. The old system keeps changing while you rebuild it, so the target moves. At cutover you find the differences all at once, with real users.</p>
+<p>The strangler fig pattern avoids this. The new system grows around the old one, one capability at a time, and each step is small enough to undo.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps of a strangler fig migration"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th><th>Rollback</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Facade</strong></td><td>One entry point that can route by path, header or user.</td><td>An extra hop, and a new critical component.</td><td>Point clients back at the old system.</td></tr>
+<tr><td><strong>2. Shadow</strong></td><td>Real requests copied to the new code, answers compared.</td><td>Extra load, and writes must not run twice.</td><td>Turn the copy off. Users never saw it.</td></tr>
+<tr><td><strong>3. Canary</strong></td><td>A small share of real traffic, such as 5%, served by the new code.</td><td>A few users see any bug.</td><td>Set the weight back to 0.</td></tr>
+<tr><td><strong>4. Cutover</strong></td><td>All traffic of that capability goes to the new code.</td><td>The old path gets no testing any more.</td><td>Route back, while the old code still works.</td></tr>
+<tr><td><strong>5. Data migration</strong></td><td>The new system owns its data.</td><td>Hardest step: sync, backfill, checks.</td><td>Hard. Keep the old data in sync until you are sure.</td></tr>
+<tr><td><strong>6. Decommission</strong></td><td>Old code and tables are deleted.</td><td>Hidden callers appear: reports, batch jobs.</td><td>Almost none. Keep a backup.</td></tr>
+</tbody></table></div>
+<p>Routing happens in two stages. First by path, so a whole capability moves. Then by percentage inside that path, so risk grows slowly.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>route(request):
+  capability = match(request.path)
+  if capability.mode == OLD:     return old(request)
+  if capability.mode == SHADOW:
+    answer = old(request)
+    async compare(answer, new(copy of request))
+    return answer
+  if random() &lt; capability.percent: return new(request)
+  return old(request)</code></pre>
+<p>In shadow mode only reads are safe to copy as they are. A copied write must go to a test copy of the data or be skipped, or it happens twice.</p>
+<p>For data, the old and new system must agree during the move. Common options are dual writes from the application, or change data capture (CDC) that streams changes from the old database to the new one. CDC is safer: dual writes can fail half way and leave the two stores different.</p>
+<p>Give each table one owner at any time. The owner writes. The other side only reads a copy.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Two systems:</strong> double the operations work and double the on-call surface until the end.</li>
+<li><strong>The facade:</strong> every request passes it. Keep it thin, with no business logic, and run several copies.</li>
+<li><strong>Data:</strong> two writers on one table lose updates. Plan ownership and sync before moving traffic.</li>
+<li><strong>The last 10 percent:</strong> rare features, reports and batch jobs are slow to move. Without a decommission date the old system lives for years.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the system is small, a rewrite may be faster than building a facade. If you cannot put a routing point in front, for example a thick client that talks straight to the database, you need another first step. If the old system is being switched off for legal or licence reasons by a fixed date, plan around that date.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Branch by abstraction:</strong> inside one codebase, hide the old code behind an interface and swap in the new one.</li>
+<li><strong>Modular monolith first:</strong> clean up the boundaries inside the monolith, then extract.</li>
+<li><strong>Feature flags:</strong> choose per user or tenant which implementation runs.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The new service and the old monolith both need to update the same customer table during the move. Who should own the table, and how does the other side stay up to date?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

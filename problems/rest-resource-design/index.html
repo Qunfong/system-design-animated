@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resource design and error bodies · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Resource design and error bodies</h1>
+<p class="lead">An API has verbs in its URLs, answers 200 with an error text, and every client parses a different error shape.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> URLs named after actions, success codes on failures and free-form error bodies make every client write special cases.</p>
+<p><strong>Fix:</strong> model nouns with ids, let the HTTP method be the verb, use the right status code, and return one structured error body.</p>
+<p><strong>Price:</strong> error codes and URL shapes become a contract that you can only extend, not change.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Many APIs start as remote procedure calls over HTTP: one URL per function. It works for the first client. Then a second and a third client arrive, and each one reads the failures in its own way.</p>
+<p>HTTP already has a shared vocabulary: methods, status codes and caching rules. Proxies, gateways and client libraries use it. A 200 with an error text hides the failure from all of them: monitoring counts it as success, and a cache may store it.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Bad design compared with better design"><table>
+<thead><tr><th>Bad</th><th>Better</th><th>Why</th></tr></thead>
+<tbody>
+<tr><td><code>GET /getOrder?id=42</code></td><td><code>GET /orders/42</code></td><td>The method already says "get". The path names the thing.</td></tr>
+<tr><td><code>POST /cancelOrderNow</code></td><td><code>POST /orders/42/cancellation</code></td><td>The action becomes a sub-resource that is created. A state change with <code>PATCH /orders/42</code> also works.</td></tr>
+<tr><td><code>GET /getOrdersByStatus</code></td><td><code>GET /orders?status=open&amp;sort=-created</code></td><td>One collection, with filter and sort as parameters.</td></tr>
+<tr><td><code>GET /tbl_ord_items?o_id=42</code></td><td><code>GET /orders/42/items</code></td><td>The URL shows the domain, not the table names.</td></tr>
+<tr><td><code>200 {"error": "not found"}</code></td><td><code>404</code> with an error body</td><td>Clients, caches and monitoring read the status first.</td></tr>
+<tr><td>Each endpoint has its own error shape</td><td>One shape for all errors</td><td>One parser in every client.</td></tr>
+</tbody></table></div>
+<p>Use plural nouns for collections and ids for single items. Keep nesting shallow: two levels are usually enough.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>GET /orders/99  (order does not exist)
+  -> 404, content type application/problem+json
+  {
+    type:   "/errors/order-not-found"
+    title:  "Order not found"
+    status: 404
+    detail: "No order 99 for this account"
+    code:   "ORDER_NOT_FOUND"
+  }</code></pre>
+<p>The first four fields follow the problem details format of RFC 9457 (the successor of RFC 7807). The <code>code</code> field is an extension field that you add yourself. Clients write logic on <code>type</code> or <code>code</code>, never on the human text in <code>title</code> and <code>detail</code>, because you may reword those or translate them.</p>
+<p>Pick the status code by what went wrong: 400 for a malformed request, 401 for missing credentials, 403 for a known caller without permission, 404 for an unknown resource, 409 for a conflict with current state, 422 for a valid format but invalid values, 429 for rate limits.</p>
+<p>Collections need filter and sort parameters from the start, and they should be paginated. A list that returns everything is a time bomb.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>A contract:</strong> once clients branch on <code>ORDER_NOT_FOUND</code>, renaming it breaks them. Add new codes, keep old ones.</li>
+<li><strong>Design effort:</strong> naming an action as a noun ("cancellation", "payment") takes thought, and some actions fit badly.</li>
+<li><strong>Not every call is CRUD:</strong> a search with many conditions or a long-running job may need its own resource or a different style.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>For an internal API between two services that you own and deploy together, a plain RPC style can be simpler, and gRPC may suit it better. Resource design pays off when many clients you do not control depend on the API.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>404 or 403 for hidden resources:</strong> if a caller asks for another account's order, 403 tells them it exists. Return 404 when the existence itself is private.</li>
+<li><strong>Do not leak the schema:</strong> table names, column names and auto-increment ids in URLs tie the contract to the database. Public ids that are not guessable also help.</li>
+<li><strong>Versioning and expand-contract:</strong> change the contract in steps, so old clients keep working.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A client asks to cancel an order that is already shipped. Which status code do you return, and which fields in the error body let the client react without reading the text?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

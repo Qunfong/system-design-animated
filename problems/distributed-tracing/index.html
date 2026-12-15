@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distributed tracing and sampling · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Distributed tracing and sampling</h1>
+<p class="lead">A checkout takes 3 seconds, nine services say they did their part, and nobody knows which call was slow.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> logs and metrics are per service. Nothing ties the work of one request together, so you cannot see which call took the time or in what order things happened.</p>
+<p><strong>Fix, trace and sample:</strong> create a trace id at the edge, pass it on every call, record spans with durations, and keep only the traces worth keeping.</p>
+<p><strong>Price:</strong> instrumentation in every service, extra storage and network, and a risk of dropping the trace you needed.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A request crosses many processes, and each one logs on its own clock with its own format. Every log line can be correct and still tell you nothing about the whole request. Averages per service hide the one slow dependency inside a long call chain.</p>
+<p>Adding a request id to logs is a first step, but you still read lines by hand and guess the structure. A trace records the structure: who called whom, when, and for how long.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Steps from logs to full tracing"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Logs per service</strong></td><td>Local detail about each service.</td><td>No link between services.</td></tr>
+<tr><td><strong>2. Request id in logs</strong></td><td>You can search all lines of one request.</td><td>No timing tree. You rebuild the order by hand.</td></tr>
+<tr><td><strong>3. Trace id and spans</strong></td><td>Parent links and durations, shown as a waterfall.</td><td>Instrumentation, header propagation, storage.</td></tr>
+<tr><td><strong>4. Head sampling</strong></td><td>Storage and overhead drop by a fixed share.</td><td>Rare slow or failed traces are lost at random.</td></tr>
+<tr><td><strong>5. Tail sampling</strong></td><td>You keep the traces that turned out slow or failed.</td><td>Buffers, delay and routing by trace id.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>at the edge:
+  if request has no trace context -> new trace id, new span id
+on each outgoing call:
+  child span = new span id, parent = current span id
+  send header: trace id, parent span id, sampled flag
+on each span end:
+  report (trace id, span id, parent id, name, start, duration)
+a backend groups spans by trace id and draws the tree</code></pre>
+<p>Standard headers exist for this, for example the W3C <code>traceparent</code> header. Use one propagation format everywhere.</p>
+<p>Queues need the same care. The producer writes the trace context into message headers, and the consumer reads it. The consumer span is then a child of the producer span, or linked to it when one message starts work for many traces.</p>
+<p>In the waterfall, bars on a time axis show where time goes. A bar that is long and has no long child is the place to look. Here, payments takes 2.5 s and almost all of it is one bank call.</p>
+<p>Sampling decides which traces are stored. The choices:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Sampling strategies compared"><table>
+<thead><tr><th>Strategy</th><th>Cost</th><th>What you may miss</th><th>Complexity</th></tr></thead>
+<tbody>
+<tr><td><strong>Head, fixed rate</strong></td><td>Low. The decision is one coin at the first span, passed in the sampled flag.</td><td>Most rare traces. At 1 percent, 99 of 100 slow ones are gone.</td><td>Low.</td></tr>
+<tr><td><strong>Tail-based</strong></td><td>Higher. Every span is sent and held until the trace ends.</td><td>Little, if the rules are good. Very long traces can time out of the buffer.</td><td>High. All spans of a trace must reach one collector.</td></tr>
+<tr><td><strong>Always keep errors and slow</strong></td><td>Medium. It is a rule inside tail sampling.</td><td>Problems that are neither slow nor an error, such as wrong results.</td><td>Medium.</td></tr>
+<tr><td><strong>Per-endpoint rates</strong></td><td>Low to medium. High rate for rare, risky endpoints, low rate for busy ones.</td><td>Rare problems on busy endpoints.</td><td>Medium. Rates must be tuned and kept up to date.</td></tr>
+</tbody></table></div>
+<p>Many teams combine them: a low head rate for the bulk, plus tail rules that keep every error and every trace over a latency limit.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Broken traces:</strong> one service that does not forward the header splits the trace. The calls after it appear as a new, unrelated trace.</li>
+<li><strong>Storage:</strong> attributes with many distinct values, such as a user id or a full URL, make indexes and derived metrics grow fast. Index few attributes and keep the rest as plain data.</li>
+<li><strong>Lost evidence:</strong> head sampling at 1 percent drops the rare slow trace you wanted.</li>
+<li><strong>Clock skew:</strong> spans use the clock of their own host. A child can seem to start before its parent. Trust the parent links, not the timestamps across hosts.</li>
+<li><strong>Overhead:</strong> every call carries a header and every span is reported, usually in batches.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A monolith, or a request path of two services, is often well served by logs with a request id and timing around the slow calls. Tracing pays off when one request touches many processes and the question is always where the time went.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Metrics with exemplars:</strong> a latency graph point links to one example trace.</li>
+<li><strong>Timing in logs:</strong> log duration and the request id at each service boundary.</li>
+<li><strong>Server-timing and response headers:</strong> return the time spent per stage for one-off debugging.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You sample 1 percent of traces at the head, and 0.5 percent of requests are slow. About how many slow traces do you keep out of 100,000 requests, and what would you change?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

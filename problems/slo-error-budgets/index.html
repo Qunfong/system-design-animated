@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLOs, error budgets and burn-rate alerts · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">SLOs, error budgets and burn-rate alerts</h1>
+<p class="lead">The team is paged at night for blips nobody sees, while a slow failure eats half the month's reliability unnoticed.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> alerts on raw error spikes wake people for noise and miss slow failures, and "ship or stabilise" becomes an argument about opinions.</p>
+<p><strong>Fix, a target and an allowance:</strong> measure good requests at the user edge, set an SLO, treat the rest as an error budget, and alert on how fast the budget burns.</p>
+<p><strong>Price:</strong> a measurement point you must keep honest, a policy the team has to agree on, and alert rules with two windows each.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A static threshold such as "errors above 1 percent" has no link to what users can accept. A short spike that costs almost nothing fires it. A steady 0.2 percent error rate never reaches it, yet it spends a 99.9 percent budget twice as fast as planned.</p>
+<p>The error budget is the part of the target you may fail. For 99.9 percent over 30 days it is 0.1 percent of requests, or about 43 minutes of full outage. The budget turns the debate into a number: budget left means ship, budget gone means stabilise.</p>
+<div class="compare" tabindex="0" role="region" aria-label="SLI, SLO and SLA compared"><table>
+<thead><tr><th>Term</th><th>What it is</th><th>Example</th><th>Who cares</th></tr></thead>
+<tbody>
+<tr><td><strong>SLI</strong></td><td>A measured ratio of good events to valid events.</td><td>Requests answered under 500 ms with a non-5xx status, as seen at the edge.</td><td>The team, as the raw signal.</td></tr>
+<tr><td><strong>SLO</strong></td><td>An internal target for the SLI over a window.</td><td>99.9 percent over 30 days.</td><td>Engineering and product.</td></tr>
+<tr><td><strong>SLA</strong></td><td>A contract with penalties if missed.</td><td>99.5 percent, with service credits.</td><td>Customers, legal, sales.</td></tr>
+</tbody></table></div>
+<p>Keep the SLA looser than the SLO. The SLO should break first, so you react before a penalty applies.</p>
+<p>Burn rate is the speed of spending. Rate 1 means the budget lasts exactly the window. Rate 2 empties it in 15 days. Rate 14.4 empties 2 percent of a 30-day budget in one hour.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>sli    = good_requests / valid_requests    (at the edge)
+budget = 1 - slo                           (0.001)
+burn   = (1 - sli over window) / budget
+
+page   if burn(1h) &gt; 14.4 and burn(5m) &gt; 14.4
+ticket if burn(3d) &gt; 1    and burn(6h) &gt; 1
+
+if budget_left &lt; policy.limit:
+  freeze risky releases, fix reliability first</code></pre>
+<p>The long window shows that real budget was spent. The short window shows that the problem is still happening, so the alert resets soon after the fix. The numbers 14.4, 1h and 3d are common starting points, not laws. Tune them to your SLO window.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Alert styles compared"><table>
+<thead><tr><th>Alert style</th><th>Detection time</th><th>False alarms</th><th>Reset time</th><th>Complexity</th></tr></thead>
+<tbody>
+<tr><td><strong>Static error threshold</strong></td><td>Fast for big spikes, never for slow failures.</td><td>Many: every blip fires.</td><td>Fast.</td><td>Low.</td></tr>
+<tr><td><strong>Fixed window error rate</strong></td><td>Slow: waits for the window to fill.</td><td>Few, but small bursts are missed.</td><td>Slow: stays on until the window clears.</td><td>Low.</td></tr>
+<tr><td><strong>Single burn-rate window</strong></td><td>Good for one speed of failure.</td><td>Fewer, but long windows keep firing after the fix.</td><td>Slow for long windows.</td><td>Medium.</td></tr>
+<tr><td><strong>Multi-window, multi-burn-rate</strong></td><td>Fast for big failures, and slow ones are caught as tickets.</td><td>Few.</td><td>Fast: the short window clears first.</td><td>High: several rules to maintain.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Measurement:</strong> the SLI must come from the user-facing edge or a probe. Inside the service, load balancer and network failures are invisible.</li>
+<li><strong>Policy:</strong> the budget changes behaviour only if the team agrees beforehand what happens when it is spent.</li>
+<li><strong>Tuning:</strong> two windows per alert, and thresholds that need review when traffic changes.</li>
+<li><strong>Low traffic:</strong> a service with few requests has a noisy ratio, so one failure can burn a large share.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not set a 100 percent SLO. It leaves no budget, so every change is a breach, and no real system can reach it. Skip burn-rate alerting for a prototype or an internal tool with no users who would notice. A simple uptime check is enough there.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Synthetic probes:</strong> a test request every minute gives a signal at low traffic.</li>
+<li><strong>Per-journey SLOs:</strong> a separate target for checkout and for search, so a minor feature cannot spend the checkout budget.</li>
+<li><strong>Latency SLIs:</strong> count a slow answer as bad, because users cannot tell slow from broken.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your SLO is 99.9 percent over 30 days and 0.5 percent of requests fail steadily. What is the burn rate, how many days until the budget is gone, and does a 14.4x page fire?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

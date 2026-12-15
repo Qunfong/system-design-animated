@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MVCC: readers do not block writers · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">MVCC: readers do not block writers</h1>
+<p class="lead">A long report query runs, and checkout stalls until it is done.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> with lock-based reads, a long query holds locks, and writers wait for it. Or writers hold locks, and the report waits.</p>
+<p><strong>Fix, multi-version concurrency control (MVCC):</strong> keep several versions of a row. Each transaction reads a snapshot, so readers and writers do not block each other.</p>
+<p><strong>Price:</strong> old versions stay on disk until a cleanup removes them, and one long transaction can stop that cleanup.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>If a row exists in one version only, a reader and a writer must take turns. The reader locks the row to see a stable value, or the writer locks it to change the value. A report that reads millions of rows for minutes turns this into a long queue for every write on those rows.</p>
+<p>MVCC removes the reason for the lock. The write does not change the row in place. It adds a new version, and the old one stays for anybody whose snapshot still needs it.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Locking reads, snapshot reads and serializable snapshot compared">
+<table>
+<thead><tr><th scope="col">Approach</th><th scope="col">Who blocks whom</th><th scope="col">Anomalies left</th><th scope="col">Cost</th></tr></thead>
+<tbody>
+<tr><th scope="row">Locking reads</th><td>Readers block writers, and writers block readers.</td><td>None at the strictest level, but only because of the waiting.</td><td>Low storage cost, but waits, lock queues and deadlocks.</td></tr>
+<tr><th scope="row">MVCC snapshot reads</th><td>Reads block nobody. Two writers on the same row still wait or one fails.</td><td>Write skew is possible.</td><td>Old versions use space, and cleanup must keep up.</td></tr>
+<tr><th scope="row">Serializable snapshot</th><td>Reads still do not block. The engine tracks read and write dependencies.</td><td>None.</td><td>Extra tracking, and some transactions abort and must be retried.</td></tr>
+</tbody>
+</table>
+</div>
+<p>This is the PostgreSQL view. MySQL InnoDB also uses versions for plain reads, but its writes and locking reads see the latest data and lock ranges. Check how your engine behaves.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>each row version has: created_by, deleted_by
+
+write (tx 25):
+    mark old version deleted_by = 25
+    add new version created_by = 25
+
+read (snapshot taken at tx 20):
+    see a version if
+        created_by is committed and not after the snapshot
+        and (deleted_by is empty
+             or deleted_by is not committed
+             or deleted_by is after the snapshot)
+
+cleanup (vacuum, purge):
+    remove a version when no running snapshot can see it</code></pre>
+<p>The report keeps seeing the data as it was at its start. Checkout sees and writes the newest data. Real engines store the ids and visibility data in different ways, but the idea is the same.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Long transactions:</strong> the oldest open snapshot decides which versions must stay. A report, or a session left idle inside a transaction, makes tables and indexes grow.</li>
+<li><strong>Cleanup falls behind:</strong> when updates come faster than vacuum or purge works, the table gets bloated and scans read dead data.</li>
+<li><strong>Write conflicts:</strong> two transactions that change the same row still collide. One waits, or fails, and you retry.</li>
+<li><strong>Write skew:</strong> two transactions read the same rows, then write different rows, and together break a rule. Use serializable isolation, lock the rows the rule reads, or add a constraint.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>You cannot switch MVCC off in an engine that is built on it, but you can avoid the trouble. Keep reports short, or run them on a replica. Set a timeout for idle-in-transaction sessions. For a table with very hot rows and many updates, watch bloat before it hurts.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Read replica:</strong> run the report there, away from checkout.</li>
+<li><strong>Short transactions and timeouts:</strong> a limit on statement time and idle-in-transaction time.</li>
+<li><strong>Batches:</strong> read the report in small pages, each in its own short transaction, if one exact snapshot is not needed.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Dead rows keep growing although only a few rows are updated, and vacuum runs often. Which question do you ask first, and where do you look?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

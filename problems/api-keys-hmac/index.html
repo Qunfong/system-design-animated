@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API keys and request signing · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">API keys and request signing</h1>
+<p class="lead">A partner calls your API with one static key. The key leaks into a log, and now anyone can call everything.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a static key is a bearer secret. Whoever holds it is the partner, with full rights and no end date, and a captured request can be sent again.</p>
+<p><strong>Fix:</strong> split the key into an id and a secret, scope it and rotate it. For stronger proof, sign each request with HMAC so the secret never travels.</p>
+<p><strong>Price:</strong> the server must keep the secret, clients must sign exactly like the server, and clocks must agree.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A header with a static key proves nothing about the request itself. The server only sees "this string is known". Logs, proxies, error reports, browser history and chat messages all copy headers and URLs. A key in a URL query is the worst case, because URLs are logged almost everywhere.</p>
+<p>For user logins, <a href="../token-auth/">signed tokens</a> solve this with short lifetimes. A partner system has no user to log in, so you need another way to prove who the caller is. Webhooks have the same need in the other direction: see <a href="../webhooks/">webhooks</a> for signed callbacks.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Authentication options for service callers compared"><table>
+<thead><tr><th>Option</th><th>Replay protection</th><th>If it leaks</th><th>Client effort</th><th>Revocation</th></tr></thead>
+<tbody>
+<tr><td><strong>Static API key</strong></td><td>None. A copied request works again.</td><td>Full access until someone notices and revokes it.</td><td>Very low: one header.</td><td>Delete the key id. Fast, if you have key ids.</td></tr>
+<tr><td><strong>HMAC signed request</strong></td><td>Yes, with timestamp and nonce.</td><td>A leaked request is useless after the window. A leaked secret is full access.</td><td>Medium: canonical string and signing code.</td><td>Delete the key id. Fast.</td></tr>
+<tr><td><strong>OAuth2 client credentials</strong></td><td>Limited: the token can be reused until it expires.</td><td>A stolen token works until it expires, often minutes.</td><td>Medium: fetch and refresh tokens.</td><td>Disable the client. Issued tokens live until expiry.</td></tr>
+<tr><td><strong>Mutual TLS</strong></td><td>The channel is protected, not each request.</td><td>Needs the private key, which can stay in hardware.</td><td>High: certificates, renewal, trust stores.</td><td>Revocation lists or short certificates. Often slow.</td></tr>
+</tbody></table></div>
+<p>The options combine. A common pattern is client credentials over mutual TLS, or HMAC signing for webhooks and simple partner APIs.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>create key:
+    id = random public id
+    secret = 32 random bytes, shown once
+    store (id, hash(secret), scope, expires_at)
+
+bearer check:
+    row = store.find(id)
+    ok = constantTimeEquals(hash(given), row.hash)
+
+sign (client):
+    text = method + "\n" + path + "\n" + time + "\n" + nonce
+           + "\n" + sha256(body)
+    sig = HMAC_SHA256(secret, text)
+    send id, time, nonce, sig
+
+verify (server):
+    if abs(now - time) &gt; 5 minutes: refuse
+    if nonce seen for this id: refuse
+    secret = store.find(id).secret
+    expected = HMAC_SHA256(secret, rebuild(text))
+    if not constantTimeEquals(sig, expected): refuse
+    remember nonce until time + 5 minutes</code></pre>
+<p>Notice the difference: a hash of the secret is enough for a bearer key, but to recompute an HMAC the server needs the secret itself. Keep it encrypted, in a secrets store, never in plain logs. Some designs derive a per-client key from a master key to avoid storing every secret.</p>
+<p>For rotation, let a client hold two active keys for a while. Create the new key, move traffic, then delete the old one. Scopes should list what the caller may do, such as <code>orders:read</code>, not just "valid".</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Canonical form:</strong> client and server must build the same bytes. Header order, case, URL encoding and body bytes all count. Sign the raw body, not a parsed copy.</li>
+<li><strong>Clocks:</strong> a small skew window refuses honest clients with a wrong clock. A large one gives attackers more time to replay.</li>
+<li><strong>Nonce storage:</strong> you must remember nonces for the whole window, per key, in a shared fast store.</li>
+<li><strong>Secret storage:</strong> a breach of your key store exposes working secrets, unlike hashed bearer keys.</li>
+<li><strong>Client work:</strong> every partner must implement signing. A good SDK or a clear test vector helps.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If callers are your own services inside one trusted network, mutual TLS from a service mesh may be simpler. If a human logs in, use <a href="../oauth2/">OAuth2</a> and short-lived tokens. Do not add HMAC when HTTPS plus a hashed, scoped, rotatable key already matches the risk.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Short-lived tokens:</strong> exchange the key for a token that lasts minutes.</li>
+<li><strong>IP allow list:</strong> narrows who can use a key, but is weak alone.</li>
+<li><strong>Key scanning:</strong> use a recognizable key prefix so secret scanners can find leaks in repositories and logs. Mask headers in logs.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>You compare signatures with a normal string equals, and you accept timestamps up to 10 minutes old. Name two ways an attacker can still win, and what you change.</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

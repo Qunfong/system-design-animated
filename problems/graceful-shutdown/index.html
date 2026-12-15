@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Graceful shutdown and connection draining · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Graceful shutdown and connection draining</h1>
+<p class="lead">Every rolling deploy brings a burst of 502s: an instance gets SIGTERM, exits at once, and the load balancer still sends it requests.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> an instance that exits on SIGTERM drops its in-flight requests, and for a short time the load balancer still routes new ones to it.</p>
+<p><strong>Fix:</strong> on SIGTERM stop being ready first, wait until the load balancer has noticed, finish the work in flight within a deadline, close what is left, then exit.</p>
+<p><strong>Price:</strong> every deploy and every scale-in gets slower, and the grace period has to be tuned and kept in line with the slowest request.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Stopping an instance and removing it from the routing are two separate events. The orchestrator sends SIGTERM and starts to update the endpoint list at about the same time. The load balancer and service discovery learn about it a little later, through a health check or a registry update. In that gap, new requests still arrive at a process that is shutting down.</p>
+<p>Each step of the fix removes one gap, and leaves one more:</p>
+<div class="compare" tabindex="0" role="region" aria-label="Shutdown strategies from simple to complete"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>Kill at once</strong></td><td>Nothing: the default exit on SIGTERM.</td><td>In-flight requests are dropped, and new ones keep arriving. Errors on every deploy.</td></tr>
+<tr><td><strong>Finish requests</strong></td><td>Stop the listener and wait for requests in flight.</td><td>Requests the LB sent just before it noticed can still be refused. Streams stay open.</td></tr>
+<tr><td><strong>Drain, readiness first</strong></td><td>Readiness fails first, then a wait for the LB to drop the instance, then the drain.</td><td>A fixed wait on every stop. Long-lived connections still need a close.</td></tr>
+<tr><td><strong>Full drain</strong></td><td>A pre-stop wait, close hints for open connections, and a close of streams and pools.</td><td>More settings to keep consistent, and a longer grace period.</td></tr>
+</tbody></table></div>
+<p>The last line of defence is the grace period. After it, the orchestrator sends SIGKILL. A process cannot catch or handle SIGKILL, so nothing runs after it.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on SIGTERM:
+  readiness = failing
+  sleep(deregistration_wait)
+  server.stop_accepting()
+  wait until in_flight == 0 or deadline
+  tell open connections to go away
+  close streams, then pools; flush buffers
+  exit(0)</code></pre>
+<p>Keep the liveness check passing while you drain. If it fails, the orchestrator may restart the process in the middle of the drain.</p>
+<p>The timing rule: <strong>grace period &gt; wait + longest request + cleanup</strong>. In Kubernetes, the preStop hook and the SIGTERM handler both run inside the same terminationGracePeriodSeconds, and the default is 30 seconds. A common pattern is a short sleep in preStop, so the endpoint removal can spread before the app starts to refuse connections.</p>
+<p>What to do depends on what is open:</p>
+<div class="compare" tabindex="0" role="region" aria-label="What to do with each kind of work in flight"><table>
+<thead><tr><th>In flight</th><th>How to end it</th><th>What to watch</th></tr></thead>
+<tbody>
+<tr><td><strong>Short request</strong></td><td>Let it finish. Answer with "Connection: close" on HTTP/1.1.</td><td>The deadline must be longer than your slowest request.</td></tr>
+<tr><td><strong>HTTP/2 or gRPC</strong></td><td>Send GOAWAY: no new streams, existing ones may finish.</td><td>Clients must reconnect to another instance. Long streams need a hard limit.</td></tr>
+<tr><td><strong>WebSocket or SSE</strong></td><td>Send a close frame (code 1001, going away) or end the stream.</td><td>Clients need reconnect with backoff, or all of them return at once.</td></tr>
+<tr><td><strong>Background job</strong></td><td>Stop taking new jobs, finish or hand back the current one.</td><td>A job killed in the middle runs again, so it must be safe to repeat.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Slower rollouts:</strong> every instance takes at least the wait plus the drain to stop, so a large fleet takes longer to deploy.</li>
+<li><strong>Tuning:</strong> the wait, the deadline and the grace period must match your load balancer and your slowest request. A grace period that is too short brings the errors back, but only for some requests, so it is hard to see.</li>
+<li><strong>Reconnect storms:</strong> closing many long-lived connections at once sends clients back at the same time. Add jitter on the client side.</li>
+<li><strong>Retries still needed:</strong> a hard crash or a node loss has no drain at all. Clients need timeouts and safe retries anyway.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>A stateless batch worker whose jobs can all be repeated, with no requests coming in, does not need a long drain: stop taking work, and let the queue hand the rest to someone else. Do not set a long grace period "to be safe" either: it delays every deploy, scale-in and node drain.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Connection draining in the load balancer:</strong> many load balancers can keep existing connections open for a set time after deregistration, but stop sending new ones.</li>
+<li><strong>Surge instead of in-place:</strong> start the new instances first and remove the old ones only when the new ones are ready, so capacity does not drop during the drain.</li>
+<li><strong>Client retries with idempotency keys:</strong> a safety net for the requests that still fail.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your slowest request takes 25 seconds, the load balancer needs about 10 seconds to stop routing to a stopped instance, and cleanup takes 3 seconds. Is a grace period of 30 seconds enough, and what would you set?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

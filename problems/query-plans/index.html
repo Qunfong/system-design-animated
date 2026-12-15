@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading a query plan · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Reading a query plan</h1>
+<p class="lead">A query took 5 ms in development and takes 12 s in production. An index exists, but it is not used.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a query is slow, the index seems to be ignored, and the team guesses at causes.</p>
+<p><strong>Fix, read the plan:</strong> ask the database how it runs the query, compare estimated and actual rows, then fix the one node that is wrong.</p>
+<p><strong>Price:</strong> a plan is a snapshot. It changes with data, parameters and statistics, so one reading is not a guarantee.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>You write what you want, not how to get it. The planner picks the how: which scan, which join algorithm, which order. It chooses by estimated cost, and the estimates come from statistics about your data.</p>
+<p>So the planner can go wrong in two ways. The statistics can be old or missing, so the estimate is far from the truth. Or the query is written in a way that makes an index unusable, for example a function or a type cast on the indexed column. The index then exists, but this query cannot use it.</p>
+<p>The planner can also be right to skip an index. If a query matches a large part of the table, reading the index and then the table in random order costs more than one sequential pass.</p>
+<p>Plans depend on data volume and on parameter values. A query that gets a good plan on a small development table can get a different one in production.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Plan nodes compared"><table>
+<thead><tr><th>Node</th><th>Planner picks it when</th><th>Warning sign</th></tr></thead>
+<tbody>
+<tr><td><strong>Seq scan</strong></td><td>The table is small, or the query needs a large share of the rows.</td><td>Many rows removed by a filter, on a big table.</td></tr>
+<tr><td><strong>Index scan</strong></td><td>A selective condition matches an index, and few rows come back.</td><td>Very many rows fetched one by one from the table.</td></tr>
+<tr><td><strong>Index-only scan</strong></td><td>The index holds every column the query needs, and the table pages are marked as all-visible.</td><td>Many heap fetches, which means it still visits the table.</td></tr>
+<tr><td><strong>Nested loop</strong></td><td>The outer side has few rows and the inner side has an index on the join key.</td><td>A large outer side: the inner scan repeats once per row.</td></tr>
+<tr><td><strong>Hash join</strong></td><td>No useful order or index, and the smaller side fits in memory.</td><td>The hash table spills to disk in several batches.</td></tr>
+<tr><td><strong>Merge join</strong></td><td>Both inputs are already sorted on the join key, or sorting them is cheap.</td><td>An extra sort of a big input before the join.</td></tr>
+<tr><td><strong>Sort</strong></td><td>The query needs an order and no index gives it.</td><td>Sort method on disk, or a sort of rows that a limit would drop.</td></tr>
+</tbody></table></div>
+<p>The names above follow PostgreSQL. Other databases use similar nodes with other names.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>explain &lt;query&gt;             -- the plan the planner would use, nothing runs
+explain analyze &lt;query&gt;     -- runs the query, adds actual rows and time
+
+read the tree from the innermost node outwards:
+  1. scan type            seq scan on a big table with a selective filter?
+  2. estimate vs actual   a gap of 10x or more is the first suspect
+  3. join algorithm       nested loop over a large outer side?
+  4. sort and filter      rows removed late, sort on disk?
+
+write statement:
+  begin;
+  explain analyze &lt;update or delete&gt;;
+  rollback;</code></pre>
+<p>Analyze really executes the statement. On a select that is only load. On an insert, update or delete it changes data, so wrap it in a transaction and roll back.</p>
+<p>A big gap between estimated and actual rows means the planner decided with wrong numbers. Refresh the statistics first. If the gap stays, look for a condition the planner cannot estimate.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Fixes for a slow plan compared"><table>
+<thead><tr><th>Cause in the plan</th><th>Fix</th><th>Note</th></tr></thead>
+<tbody>
+<tr><td>No index fits the filter</td><td>Add an index. Put equality columns first, then the range or sort column.</td><td>Column order decides if the query can use it.</td></tr>
+<tr><td>Index used, but the table is still read for every row</td><td>Covering index: add the returned columns, so an index-only scan is possible.</td><td>Bigger index, slower writes.</td></tr>
+<tr><td>Query touches only a small slice, such as open orders</td><td>Partial index with a condition on that slice.</td><td>The query must repeat the same condition.</td></tr>
+<tr><td>Estimate far from actual</td><td>Update statistics, then compare again.</td><td>Hot, fast-changing tables need it often.</td></tr>
+<tr><td>Function or cast on the column</td><td>Rewrite the condition to compare the bare column, or index the expression.</td><td>A text column compared with a number can force a cast.</td></tr>
+<tr><td>Too many rows flow up the tree</td><td>Filter or limit earlier, select fewer columns.</td><td>Cheaper sorts and joins.</td></tr>
+</tbody></table></div>
+<pre><code>slow:   where date(created_at) = '2026-01-05'
+fast:   where created_at &gt;= '2026-01-05'
+          and created_at &lt;  '2026-01-06'</code></pre>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Not a promise:</strong> the plan you see is the plan for these data and these parameters. Another value can get another plan.</li>
+<li><strong>Analyze has a price:</strong> it runs the whole query, so a 12 s query takes 12 s again, and a write really happens unless you roll back.</li>
+<li><strong>Fixes cost too:</strong> each new index slows writes and uses memory. Refreshing statistics adds load while it runs.</li>
+<li><strong>Environment gap:</strong> a plan from a small test database says little about production. Compare with production-size data.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>Do not tune a plan for a query that runs rarely or on a tiny table. Do not force the planner with hints before you know why it chose its plan. A forced plan can be fast today and wrong after the data changes.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Slow query log:</strong> find the queries that matter before you read any plan.</li>
+<li><strong>Extended statistics:</strong> tell the planner that two columns are correlated.</li>
+<li><strong>Denormalization or a read model:</strong> if no plan can be good, change the shape of the data.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>The plan shows an index scan, estimated 10 rows, actual 2,000,000 rows, and the query is still slow. What do you check first, and why can the index scan itself be the problem?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

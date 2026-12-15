@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Write-ahead log and crash recovery · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Write-ahead log and crash recovery</h1>
+<p class="lead">A database changes two pages, the process crashes halfway, and the file is left half updated.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a change that touches several pages is not atomic on disk. A crash in the middle leaves a corrupt file, or a commit that was acknowledged is gone.</p>
+<p><strong>Fix:</strong> append the change to a sequential log and fsync it before you say ok. Write the data pages later. After a crash, replay the log.</p>
+<p><strong>Price:</strong> every commit waits for an fsync, the log needs checkpoints to stay small, and a weak flush rule loses commits.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A database keeps hot pages in memory and writes them to the data file later. One transaction can change many pages, for example a table page and several index pages. The disk does not write them as one unit, and the OS may reorder writes. A crash between two page writes leaves the file in a state that no transaction ever produced.</p>
+<p>Writing every page to disk before the commit would fix this, but it means slow random writes, and a single page can still be torn in half.</p>
+<p>The log turns many random writes into one sequential append. Appending is cheap on both HDDs and SSDs, which is why the log is fast enough to sit in the commit path.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Log flush policies compared"><table>
+<thead><tr><th>When the log is flushed</th><th>Durability</th><th>Throughput</th></tr></thead>
+<tbody>
+<tr><td><strong>Every commit (fsync)</strong></td><td>An acknowledged commit survives a crash.</td><td>Lowest: each commit waits for the disk.</td></tr>
+<tr><td><strong>Group commit</strong></td><td>Same promise: ok is sent only after the shared fsync.</td><td>Much higher: one fsync covers many commits, with a small wait.</td></tr>
+<tr><td><strong>Every second</strong></td><td>A crash can lose up to about the last second of acknowledged commits.</td><td>High: commits do not wait for the disk.</td></tr>
+<tr><td><strong>Never (OS decides)</strong></td><td>A crash can lose a lot, and the log may be broken.</td><td>Highest, but only for data you can rebuild.</td></tr>
+</tbody></table></div>
+<p>Some databases let you choose this per session or per transaction. Know which default your database uses.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>commit(tx):
+  append(log, tx.changes + COMMIT)
+  fsync(log)
+  send ok to client
+  mark pages dirty in memory
+
+background:
+  write dirty pages to the data file
+  checkpoint: record "pages up to LSN n are on disk"
+
+recover():
+  start at the last checkpoint
+  redo every logged change, committed or not
+  undo changes of transactions without COMMIT</code></pre>
+<p>The rule is "log before data": a page may reach the disk only after the log records that describe it are on disk. Each record has a log sequence number (LSN), and each page stores the LSN of its last change, so redo can skip changes that are already applied.</p>
+<p>Checkpoints bound recovery. Recovery starts at the last checkpoint, not at the start of time, so its length depends on how much log was written since then. Log before the checkpoint can be deleted or archived.</p>
+<p>The same ordered log feeds replication: a replica reads the log and applies it, which is also how many databases ship changes to read replicas and to point-in-time backups.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Commit latency:</strong> one fsync, from a fraction of a millisecond on a good SSD to several milliseconds on slower disks.</li>
+<li><strong>Double writes:</strong> every change is written twice, once to the log and later to the data file.</li>
+<li><strong>Log growth:</strong> a slow or stuck checkpoint, or a replica that falls behind, keeps old log on disk and can fill it.</li>
+<li><strong>Trust in hardware:</strong> if the disk or a controller cache acknowledges a flush that it has not made durable, the promise is broken and you will not see it until a crash.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If the data can be rebuilt from another source, such as a cache or a derived index, a log may cost more than it saves. Some stores avoid in-place page updates altogether, for example copy-on-write trees, and need a different recovery design.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Copy-on-write pages:</strong> never overwrite a page, write new pages and then switch one root pointer.</li>
+<li><strong>Log-structured storage:</strong> the log is the main store and compaction cleans it up. See the B-tree versus LSM topic.</li>
+<li><strong>Replicate before ack:</strong> a copy on another machine can make a commit durable when one disk cannot be trusted.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>A database acknowledges commits after flushing the log once per second. The host loses power. What can the client assume about commits that got ok, and what would you change for a payments table?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

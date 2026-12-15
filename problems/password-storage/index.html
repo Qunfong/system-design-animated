@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Password storage and credential stuffing · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Password storage and credential stuffing</h1>
+<p class="lead">A database dump leaks. The passwords were plain text or a fast hash, so they are read or cracked in hours and reused on other sites.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> anyone who gets a copy of the users table can read plain text passwords, or crack fast hashes with cheap hardware. People reuse passwords, so the damage reaches other sites.</p>
+<p><strong>Fix:</strong> store a slow, memory-hard, salted hash (Argon2id, scrypt or bcrypt) with a unique random salt per user, and protect the login against guessing.</p>
+<p><strong>Price:</strong> every login costs CPU and memory, the cost must be raised over time, and the login endpoint needs limits so it cannot be abused.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A login only needs to answer one question: is this the right password? It does not need to know the password. Storing the password itself, or a hash that is cheap to compute, throws away that advantage.</p>
+<p>A general hash such as SHA-256 is designed to be fast. That is good for file checks and bad for passwords, because the attacker also gets fast. With a dump, the attacker guesses offline, with no rate limit and no one watching.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Password storage choices compared"><table>
+<thead><tr><th>Storage</th><th>Attacker with the dump</th><th>Cost per guess</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td><strong>Plain text</strong></td><td>Reads every password at once.</td><td>None.</td><td>Never.</td></tr>
+<tr><td><strong>Unsalted fast hash</strong> (SHA-256)</td><td>Looks hashes up in precomputed tables. Equal passwords show as equal hashes.</td><td>Tiny: billions of guesses a second on a GPU.</td><td>Never.</td></tr>
+<tr><td><strong>Salted fast hash</strong></td><td>No shared tables, and each user must be attacked alone. Still fast to guess.</td><td>Tiny.</td><td>Not enough.</td></tr>
+<tr><td><strong>bcrypt</strong></td><td>Must guess per user. Slow, but needs little memory, so GPUs still help.</td><td>Set by the work factor.</td><td>Acceptable. Mind the 72-byte limit.</td></tr>
+<tr><td><strong>scrypt</strong></td><td>Same, and every guess needs a large block of memory.</td><td>CPU time and memory.</td><td>Good.</td></tr>
+<tr><td><strong>Argon2id</strong></td><td>Same, with tunable time, memory and parallelism.</td><td>CPU time and memory.</td><td>First choice for new systems.</td></tr>
+</tbody></table></div>
+<p>Credential stuffing is a different attack. The attacker takes email and password pairs leaked from other sites and tries them on yours, through the normal login. Good hashing does not help here, because the password is correct. Only limits on the login and a second factor do.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>register(user, pw):
+  salt = random_bytes(16)
+  hash = argon2id(pw, salt, memory, time, parallelism)
+  store(user, "argon2id", memory, time, parallelism, salt, hash)
+
+login(user, pw):
+  row = find(user)
+  if row is missing: run a dummy hash, return "wrong user or password"
+  if argon2id(pw, row.salt, row.params) != row.hash:
+      return "wrong user or password"
+  if row.params are weaker than current: store a new hash of pw
+  return ok</code></pre>
+<p>The salt is not secret. It only has to be unique, so that equal passwords give different hashes and no table can be reused. The parameters are stored with the hash, so old and new rows can live side by side.</p>
+<p>Tune the cost so one check takes roughly 100 ms on your servers, and raise it as hardware gets faster. You can only rehash when the user logs in, because only then do you hold the plain password. To upgrade an old fast hash for everyone at once, wrap it: store argon2id(old_hash), and check it in the same two steps at login.</p>
+<p>Optional pepper: a secret key kept outside the database, for example in a secrets manager or HSM, and applied with HMAC before hashing. A SQL injection or a stolen backup then does not give the attacker enough to crack anything. It must be rotatable, so store which pepper version was used.</p>
+<p>Against stuffing, combine several layers: rate limits per account and per IP, a check of new passwords against breached-password lists, and multi-factor authentication.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From plain text to a hardened login"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. Hash</strong></td><td>No plain text in the table.</td><td>Nothing, but a fast hash still falls.</td></tr>
+<tr><td><strong>2. Unique salt</strong></td><td>No shared tables, no visible equal passwords.</td><td>16 bytes per user.</td></tr>
+<tr><td><strong>3. Slow, memory-hard hash</strong></td><td>Each guess is expensive for the attacker.</td><td>About 100 ms and some MB of RAM per login.</td></tr>
+<tr><td><strong>4. Rehash on login</strong></td><td>Old rows get stronger over time.</td><td>A write at login, and a version in each row.</td></tr>
+<tr><td><strong>5. Pepper</strong></td><td>A dump alone is not enough.</td><td>Key storage, rotation and a rollout plan.</td></tr>
+<tr><td><strong>6. Login defence</strong></td><td>Stops stuffing: limits, breached list, MFA.</td><td>Friction for users, lockout risk, more systems.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Login load:</strong> a slow hash is CPU and memory work. Many parallel logins, or an attacker who sends them on purpose, can exhaust a server. Rate limit before you hash.</li>
+<li><strong>Tuning:</strong> parameters that were safe years ago are weak today. Plan to raise them and to rehash on login.</li>
+<li><strong>Traps:</strong> bcrypt reads only the first 72 bytes, so longer input is cut or, in some libraries, rejected. A different error message or response time for an unknown user tells an attacker which accounts exist. Never invent your own scheme or chain hashes by hand: use a maintained library.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If you do not need to own passwords, do not store them. Delegate login to an identity provider with OpenID Connect, or use passkeys. Then there is no password table to leak. If you must keep passwords, never use a plain fast hash, and never store them in a reversible form.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Passkeys (WebAuthn):</strong> a public key is stored, so a dump holds nothing to crack or reuse.</li>
+<li><strong>Single sign-on:</strong> a central identity provider holds the credentials.</li>
+<li><strong>Breached-password check:</strong> refuse passwords that appear in known leaks, at sign-up and at change.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your table still holds unsalted SHA-256 hashes for 2 million users. How do you move them all to Argon2id without asking anyone to reset their password, and what do you do for users who never log in again?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scaling WebSocket connections · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Scaling WebSocket connections</h1>
+<p class="lead">A chat works on one server. With ten servers, A and B sit on different ones, and a deploy makes 100,000 clients reconnect at once.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a WebSocket is a long-lived connection that lives on one server. A message for a user on another server has no path to the socket, and a deploy closes all sockets together.</p>
+<p><strong>Fix:</strong> keep connections sticky, link servers with a pub/sub backbone or a registry, and let clients reconnect with backoff, jitter and resume.</p>
+<p><strong>Price:</strong> a memory and file descriptor budget per node, a replay buffer to keep, and heartbeats to send.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>A normal HTTP request is stateless: any server can answer it. A socket is state. The TCP connection ends on one process, and only that process can write to it. So the load balancer must keep a socket on its server for as long as it lives. That is stickiness by connection, not by request: after the upgrade, every frame travels on the same TCP connection, so there is nothing to re-route.</p>
+<p>The other problem is the fleet. Servers do not share sockets, so the server that receives a message is often not the server that holds the receiver. And when you restart servers, every socket on them dies in the same moment. The clients all retry at once, and the new servers get a flood of TLS and upgrade handshakes.</p>
+<p>The page on polling, SSE and WebSockets covers when to choose a socket. This page is about running many of them.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Ways to route a message across servers"><table>
+<thead><tr><th>Routing</th><th>Cost</th><th>Ordering</th><th>If a server fails</th></tr></thead>
+<tbody>
+<tr><td><strong>Broadcast to all servers</strong></td><td>Every server gets every message. Load grows with fleet size.</td><td>Per sender only, if one link carries it.</td><td>Messages for its users are lost while they are offline.</td></tr>
+<tr><td><strong>Pub/sub by channel</strong></td><td>Only servers with a subscriber get the message. Subscriptions change on connect and close.</td><td>Per channel, if one publisher path is used.</td><td>Fire-and-forget pub/sub drops messages for its sockets. Clients must replay.</td></tr>
+<tr><td><strong>Registry lookup, direct send</strong></td><td>One lookup and one hop. The registry is hot and needs expiry.</td><td>Per user, if one sender path is used.</td><td>A stale entry sends to a dead server. A short TTL and a retry fix it.</td></tr>
+<tr><td><strong>Shared log with offsets</strong></td><td>Writes are stored. More storage and a little more latency.</td><td>Total order per partition.</td><td>Nothing is lost. The client resumes from its offset.</td></tr>
+</tbody></table></div>
+<p>Many systems mix them. Pub/sub or a registry is used for live delivery, and a log is used for catch-up.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From one server to a safe fleet"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. One server</strong></td><td>Nothing: all sockets are local.</td><td>A single point of failure and a hard ceiling.</td></tr>
+<tr><td><strong>2. Many servers, sticky</strong></td><td>More capacity. A socket stays on its server.</td><td>Messages between servers are lost.</td></tr>
+<tr><td><strong>3. Pub/sub or registry</strong></td><td>Delivery to the right server.</td><td>Another system to run and watch.</td></tr>
+<tr><td><strong>4. Backoff and jitter</strong></td><td>Reconnects spread over time.</td><td>Some users wait seconds to come back.</td></tr>
+<tr><td><strong>5. Resume and replay</strong></td><td>No missed messages after a drop.</td><td>Event ids and a buffer per user or channel.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>on connect(user, last_event_id):
+  registry.set(user, this_server, ttl = 30 s)
+  subscribe(this_server, channels_of(user))
+  replay(user, events after last_event_id)
+
+on message(channel, event):
+  event.id = log.append(channel, event)
+  publish(channel, event)
+
+on bus event(channel, event):
+  for socket in local_sockets(channel): send(socket, event)
+
+reconnect delay (client):
+  wait = random(0, min(cap, base * 2^attempt))</code></pre>
+<p>The random wait is full jitter: it spreads the clients over the whole window. Backoff alone would still make them retry in waves. Pair it with a rate limit on new connections per node, and drain servers slowly during a deploy so sockets leave in small groups.</p>
+<p>Each node has a ceiling. An idle socket needs buffers and a file descriptor, and the process needs room to keep more of them. Load test one node to find the number where latency or memory gets bad, set the limit below it, and add servers before you reach it.</p>
+<p>Send ping and pong frames on a timer. Many proxies and load balancers close a connection that is idle for 30 to 60 seconds, so a heartbeat keeps the socket open and also shows you dead peers.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Memory:</strong> every socket holds buffers and a descriptor. A node has a ceiling, so you plan by connections, not by requests per second.</li>
+<li><strong>Replay buffer:</strong> events must be kept at least as long as the longest outage you want to cover.</li>
+<li><strong>Reconnect delay:</strong> jitter means some users come back late. That is the price for not breaking the new servers.</li>
+<li><strong>Extra systems:</strong> the backbone and the registry need monitoring, and their failure must not lose messages silently.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If one server holds all your sockets with room to spare, a backbone is only more to run. If clients only need updates every few seconds, polling is simpler and has no sticky state. If events flow only from server to client, Server-Sent Events are lighter.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Dedicated gateway tier:</strong> sockets live in a thin service that only holds connections, and business logic runs elsewhere. You can deploy the logic without touching sockets.</li>
+<li><strong>Consistent hashing of users to servers:</strong> every server can compute the target without a registry, but resizing the fleet moves some users.</li>
+<li><strong>Connection draining:</strong> on deploy, close sockets in small batches with a random delay so clients do not return together.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your pub/sub does not store messages. User B drops for 20 seconds and comes back to a different server. What must the client send, and what must the system have kept, for B to see every message?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

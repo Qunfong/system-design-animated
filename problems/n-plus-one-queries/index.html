@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The N+1 query problem · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">The N+1 query problem</h1>
+<p class="lead">A page lists 100 orders, the code loads each customer with its own query, and one page costs 101 queries.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> one query loads a list, then one more query per row loads a related object. Each query is cheap, but the count grows with the list.</p>
+<p><strong>Fix:</strong> load the related rows for the whole list at once, with a join or with one batched query.</p>
+<p><strong>Price:</strong> the fix has its own traps: duplicated rows, paging in memory, and limits on long IN lists.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Lazy loading hides the query. The code reads <code>order.customer</code> like a plain field, and the ORM sends a query on first access. In a loop over 100 orders, that is 100 hidden queries plus the first one.</p>
+<p>Two costs add up. Every query pays a network round trip, even if the database answers in one millisecond. And each query holds a pooled connection for that time. Under load, many requests run the same loop, so the pool empties and other requests wait for a free connection (see connection pooling).</p>
+<p>The problem is easy to miss. It is fast on a dev database with 5 rows, and slow in production with 100. A query log shows it: the same statement again and again, only the id changes.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Fixes for N+1 compared"><table>
+<thead><tr><th>Fix</th><th>Queries</th><th>Row duplication</th><th>Fits when</th></tr></thead>
+<tbody>
+<tr><td><strong>Join fetch</strong></td><td>1</td><td>Yes: the parent repeats for each child</td><td>To-one links, or one small collection.</td></tr>
+<tr><td><strong>Batch IN or subselect fetch</strong></td><td>2 (one per relation)</td><td>No</td><td>Collections, paged lists, several relations.</td></tr>
+<tr><td><strong>Data loader</strong></td><td>2 per level of the tree</td><td>No</td><td>GraphQL or any code where the loop is hidden in resolvers.</td></tr>
+<tr><td><strong>Denormalised read model</strong></td><td>1</td><td>No, the copy is already flat</td><td>Hot read paths where the list shape is fixed.</td></tr>
+<tr><td><strong>Cache</strong></td><td>0 for hits, 1 per miss</td><td>No</td><td>Small, stable data such as customers or countries.</td></tr>
+</tbody></table></div>
+<p>The table is sorted by effort. Start with the first two: they need no new part in the system.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>before (N+1):
+  orders = query("select * from orders limit 100")
+  for order in orders:
+    order.customer = query("select * from customers where id = ?", order.customerId)
+
+after (batch):
+  orders = query("select * from orders limit 100")
+  ids = distinct(orders.map(customerId))
+  customers = query("select * from customers where id in (?)", ids)
+  index customers by id, attach to each order</code></pre>
+<p>A data loader does the same for you. Each call asks for one id and gets a promise or future. The loader collects the ids during one tick of the event loop or one request step, then sends one batched query and hands every caller its row.</p>
+<p>ORMs offer the same ideas under options such as eager fetch, join fetch, batch size and subselect fetch. Prefer fetching per query over a global eager setting: a global setting loads the data for every use, also where it is not needed.</p>
+<p>Guard it in tests: count the queries of one request and fail the test above a budget, for example 5. Then a new lazy access in a loop breaks the build, not production.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Join fetch of two collections:</strong> the rows multiply. 100 orders with 5 items and 4 payments each return 2000 rows, because every item pairs with every payment.</li>
+<li><strong>Paging with a collection join:</strong> a row limit counts joined rows, not orders. Some ORMs then load all rows and page in memory, and warn about it.</li>
+<li><strong>Long IN lists:</strong> databases and drivers limit the size of one statement. Split ids into chunks, for example 500, and run one query per chunk.</li>
+<li><strong>Read model and cache:</strong> a copy can be stale, and you must keep it in step with the source of truth.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>For a page of 3 rows, a few extra queries do not matter. Do not rewrite code for a count you have not measured. Also, loading a collection you never use is worse than N+1: fetch only what the page shows.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>GraphQL:</strong> resolvers run per field, so N+1 is the default shape there. Use a data loader per request from the start.</li>
+<li><strong>Projection query:</strong> select only the columns the list needs, with a join, into a flat result.</li>
+<li><strong>Indexes:</strong> a batched query on <code>customers.id</code> is fast with the primary key. For child tables, index the foreign key (see indexing).</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>An order page shows 20 orders per page, and each order has a list of items. You fix N+1 with a join fetch of the items and the page now loads slowly. What do you check first, and what would you change?</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

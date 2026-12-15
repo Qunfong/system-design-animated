@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-tenancy and noisy neighbours · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Multi-tenancy and noisy neighbours</h1>
+<p class="lead">A SaaS product serves thousands of customers from shared infrastructure. One tenant runs a huge export and every other tenant's pages slow down.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> tenants share the same database, workers, cache and queues, so one heavy tenant takes capacity from all the others.</p>
+<p><strong>Fix:</strong> carry the tenant id everywhere, give each tenant its own share of every shared resource, and move big or sensitive tenants to their own stack.</p>
+<p><strong>Price:</strong> more moving parts, limits that need tuning, and a stricter rule for every query.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Sharing is the point of multi-tenancy: it keeps the cost per tenant low. But a shared resource has no idea who is asking. A plain first-come-first-served queue or pool gives capacity to whoever sends the most work. One tenant with an export or an import can then fill the database, the workers or the cache.</p>
+<p>Rate limiting alone is not enough. A limit at the API edge counts requests, but one request can be cheap and the next one can scan millions of rows. Limits must also exist where the work is done.</p>
+<p>The same tenant id also decides which data a request may see. So it has two jobs: fair sharing and data isolation.</p>
+<p>The first choice is how to store the data. Each model trades isolation against cost.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Data isolation models compared"><table>
+<thead><tr><th>Model</th><th>Isolation</th><th>Cost per tenant</th><th>Migration effort</th><th>Noisy neighbour risk</th><th>Backup and restore of one tenant</th></tr></thead>
+<tbody>
+<tr><td><strong>Shared tables, tenant id column</strong></td><td>Logical only. A bug in a filter leaks data.</td><td>Lowest</td><td>One migration for all tenants</td><td>High</td><td>Hard: extract the rows of one tenant</td></tr>
+<tr><td><strong>Schema per tenant</strong></td><td>Better: separate objects, same database.</td><td>Low to medium</td><td>Runs once per schema, slow at 10,000 tenants</td><td>Medium: same server resources</td><td>Medium: dump one schema</td></tr>
+<tr><td><strong>Database per tenant</strong></td><td>Strong: separate credentials and files.</td><td>Medium to high</td><td>Runs once per database, needs orchestration</td><td>Low if on separate servers, medium if packed on one</td><td>Easy: one database, one backup</td></tr>
+<tr><td><strong>Dedicated stack</strong></td><td>Strongest: own compute, data and network.</td><td>Highest</td><td>A rollout per stack</td><td>None</td><td>Easy and independent</td></tr>
+</tbody></table></div>
+<p>Many products mix these: shared tables for the long tail, a dedicated stack for a few large or regulated customers. That mix is called isolation tiers.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre>on every request:
+  tenant = resolve from token or host name
+  attach tenant id to logs, metrics, queue messages, cache keys
+
+database:
+  every table has tenant_id
+  row-level security: only rows where tenant_id = session tenant
+
+scheduling:
+  one queue per tenant
+  loop: pick next tenant by weight, take one job from its queue
+  if tenant is over its quota: reject with 429 or delay
+
+limits per tenant, on each shared resource:
+  connections, running queries, cache memory, queue slots</pre>
+<p>Weighted fair share means a tenant that sends ten times more work does not get ten times more capacity. A tenant with a bigger plan can get a bigger weight. Spare capacity is still used: if only one tenant is active, it can take it all.</p>
+<p>Put the tenant filter in one layer that application code cannot skip, such as row-level security in the database. If every developer must remember <code>WHERE tenant_id = ?</code>, one forgotten filter is a data leak.</p>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Tuning:</strong> weights, quotas and caps are guesses until you measure real load per tenant.</li>
+<li><strong>Per-tenant observability:</strong> you need metrics and alerts by tenant to see who is noisy.</li>
+<li><strong>Slow schema changes:</strong> with schema or database per tenant, a migration runs thousands of times and can fail halfway, so you run mixed versions for a while.</li>
+<li><strong>Tier management:</strong> moving a tenant from the shared pool to a dedicated stack is a data migration with downtime or a live copy.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If you have a handful of large customers with strict contracts or data residency rules, give each one its own stack and skip the shared design. If all tenants are small and similar, plain shared tables with row-level security and a simple per-tenant rate limit are often enough.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Bulkheads:</strong> separate worker pools for heavy jobs such as exports, so they cannot starve page requests.</li>
+<li><strong>Cell-based architecture:</strong> several full copies of the stack, each serving a group of tenants. A failure or a noisy tenant hits one cell only.</li>
+<li><strong>Move heavy work out of the request path:</strong> run exports on a throttled background queue with a lower priority.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your API has a per-tenant rate limit of 100 requests per second, yet one tenant still slows down all others. Name two shared resources where that limit does not help.</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>

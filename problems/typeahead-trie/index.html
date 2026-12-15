@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Typeahead and prefix search · System design, animated</title>
+<meta name="theme-color" content="#f7f8fc">
+<link rel="preload" href="../../assets/fonts/Inter-Regular.otf" as="font" type="font/otf" crossorigin>
+<link rel="preload" href="../../assets/fonts/Inter-SemiBold.otf" as="font" type="font/otf" crossorigin>
+<link rel="stylesheet" href="../../assets/site.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<main>
+<nav class="crumbs"><a href="../../index.html">All components</a></nav>
+<h1 id="content">Typeahead and prefix search</h1>
+<p class="lead">A search box must suggest completions within 50 ms on every key, over 100 million past queries.</p>
+<figure data-diagram></figure>
+<details class="more">
+<summary>Explanation</summary>
+<details>
+<summary>In short</summary>
+<p><strong>Problem:</strong> a LIKE query per keystroke finds the matches, but ranking them by popularity means reading all of them. For a short prefix that is millions of rows, for every user, on every key.</p>
+<p><strong>Fix:</strong> keep the best few suggestions inside each node of a trie, in memory. A lookup walks the prefix and returns the stored list. A batch job rebuilds the trie from the query log.</p>
+<p><strong>Price:</strong> suggestions are as old as the last build, popular prefixes make hot shards, and the query log needs filtering and privacy care.</p>
+</details>
+<details>
+<summary>Why it happens</summary>
+<p>Typeahead has a strict budget. The suggestions must arrive before the user types the next key, so a common target is under 50 ms in total, network included. Most of that time is the network, so the lookup itself should take a few milliseconds.</p>
+<p>A B-tree index on the query text can answer a prefix condition as a range scan. The problem is the second half: you want the most popular matches, not any matches. For the prefix <code>a</code>, the database must read every match to find the top ones.</p>
+<p>The load also multiplies. Each user sends one request per key, and most prefixes are short, which are the most expensive ones.</p>
+<div class="compare" tabindex="0" role="region" aria-label="Prefix search approaches compared"><table>
+<thead><tr><th>Approach</th><th>Latency</th><th>Memory</th><th>Freshness</th><th>Ranking</th></tr></thead>
+<tbody>
+<tr><td><strong>LIKE with B-tree index</strong></td><td>Slow for short prefixes, because all matches are read and sorted.</td><td>Low: the table and one index.</td><td>Immediate.</td><td>Possible, but costly at read time.</td></tr>
+<tr><td><strong>Trie, top K per node</strong></td><td>Very low: cost grows with prefix length.</td><td>High: all prefixes and their lists in RAM.</td><td>As old as the last build.</td><td>Fixed at build time, easy to tune.</td></tr>
+<tr><td><strong>Inverted index with edge n-grams</strong></td><td>Low, a term lookup plus scoring.</td><td>Medium to high: every prefix of each term is indexed.</td><td>Near real time, after a refresh.</td><td>Flexible scoring, and matching in the middle is possible.</td></tr>
+<tr><td><strong>Search engine completion suggester</strong></td><td>Low, built for this use.</td><td>Medium: an in-memory structure per index segment.</td><td>Depends on the engine, often after a refresh or merge.</td><td>Weights per entry, limited to what the suggester supports.</td></tr>
+</tbody></table></div>
+<p>The trie is the simplest model of the idea. Engines often use similar prefix structures inside, so learn the trie first and then read your engine's documentation for what it really does.</p>
+</details>
+<details>
+<summary>How the fix works</summary>
+<pre><code>node = root
+for each character c in typed prefix:
+  node = node.children[c]
+  if node is missing: return empty list
+return node.topSuggestions
+
+build (offline, every hour or day):
+  counts = sum of query counts from the log, old counts decayed
+  drop offensive and private queries
+  for each query q with count n:
+    for each prefix p of q:
+      node(p).candidates.add(q, n)
+  keep the K best candidates per node
+  publish the new trie, then swap it in</code></pre>
+<p>A lookup is O(length of the prefix), whatever the number of stored queries. Typical K is 5 to 10, so a node stores a small list and no ranking happens at read time.</p>
+<p>Decay lowers the weight of old counts, for example by halving them every period. This lets a rising query overtake a query that was popular long ago.</p>
+<p>For scale, shard the trie by prefix and serve each shard from memory with replicas. The client helps: it waits 100 to 200 ms after the last key (debounce) before it sends, and it caches the answers of earlier prefixes.</p>
+<div class="compare" tabindex="0" role="region" aria-label="From simple to complex"><table>
+<thead><tr><th>Step</th><th>What it adds</th><th>What it costs</th></tr></thead>
+<tbody>
+<tr><td><strong>1. LIKE query</strong></td><td>Works on day one, with the data you have.</td><td>Reads all matches of a short prefix, so it fails at scale.</td></tr>
+<tr><td><strong>2. Debounce and client cache</strong></td><td>Far fewer requests per typed word.</td><td>A small delay before the first hint, and a cache to expire.</td></tr>
+<tr><td><strong>3. Trie with top K</strong></td><td>Lookups in microseconds to milliseconds, no ranking at read time.</td><td>RAM, and a build pipeline.</td></tr>
+<tr><td><strong>4. Shards and replicas</strong></td><td>Capacity beyond one machine, and failure tolerance.</td><td>Routing, and hot prefixes to handle.</td></tr>
+<tr><td><strong>5. Real-time layer</strong></td><td>Fresh trends show up in minutes.</td><td>A second, small index to merge into results, and more moving parts.</td></tr>
+</tbody></table></div>
+</details>
+<details>
+<summary>What it costs</summary>
+<ul>
+<li><strong>Freshness against rebuild cost:</strong> a build over a large log is heavy, so builds are periodic. A new trend is missing until the next one. A small real-time layer for recent queries can close the gap.</li>
+<li><strong>Hot shards:</strong> if you shard by prefix range, the prefix <code>a</code> carries far more traffic than <code>x</code>. Shard by a hash of the prefix, split hot prefixes further, or replicate the hot shard.</li>
+<li><strong>Filtering:</strong> suggestions are shown to everyone. Offensive, private or legally risky queries must be removed at build time, and a block list must reach every shard.</li>
+<li><strong>Personal data:</strong> a query log tied to a user is personal data. Aggregate it, drop user ids, and keep only queries that many different users sent, so a rare query cannot reveal one person.</li>
+<li><strong>Memory:</strong> every prefix of every stored query takes space. Prune rare queries and share storage between nodes with one child.</li>
+</ul>
+</details>
+<details>
+<summary>When not to use it</summary>
+<p>If you have a few thousand items, such as country names, a sorted array and a binary search is enough. If users must find words in the middle of a text, a prefix structure is the wrong tool: use a full text index. If suggestions must be personal or react to the current minute, a static trie alone is not enough.</p>
+</details>
+<details>
+<summary>Other fixes</summary>
+<ul>
+<li><strong>Edge n-grams in an inverted index:</strong> index every prefix of each term, so you reuse your search engine and get its scoring.</li>
+<li><strong>Sorted array and binary search:</strong> find the first and last entry for a prefix, then read the top ones from a precomputed list.</li>
+<li><strong>Cache of the most common prefixes:</strong> short prefixes repeat a lot, so even a small cache takes much of the load.</li>
+<li><strong>Typo tolerance:</strong> add fuzzy matching with edit distance, at the price of more work per request.</li>
+</ul>
+</details>
+<details>
+<summary>Check yourself</summary>
+<p>Your trie shards are split by the first letter and the shard for <code>s</code> is overloaded. Give two ways to fix it, and say what each one costs.</p>
+</details>
+</details>
+</main>
+<script src="../../assets/engine.js"></script>
+<script src="scene.js"></script>
+</body>
+</html>
